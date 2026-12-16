@@ -40,7 +40,7 @@ def detail(task_id: UUID, db: DB) -> TaskView:
 
 def save(db: DB, task: Task) -> TaskView:
     with db.no_autoflush:
-        if task.status != "cancelled" and not eligible_member(
+        if task.status not in ("cancelling", "cancelled") and not eligible_member(
             db, task.project_id, task.employee_id
         ):
             raise HTTPException(409, "Choose an active member of this project.")
@@ -86,6 +86,6 @@ def transition(
         if action not in allowed.get(task.status, set()):
             raise HTTPException(409, "This task cannot make that transition.")
         task.status = "pending" if action == "submit" else "cancelled"
-        if task.status == "cancelled":
-            cancel_active(db, task.id)
+        if task.status == "cancelled" and cancel_active(db, task.id):
+            task.status = "cancelling"
         return save(db, task)

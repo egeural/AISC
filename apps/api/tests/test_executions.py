@@ -2,7 +2,7 @@ import pytest
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
-from app.worker import tick
+from app.worker import WORKER, complete, tick
 
 pytestmark = pytest.mark.anyio
 tasks = "/api/v1/tasks"
@@ -12,13 +12,16 @@ tasks = "/api/v1/tasks"
 async def pending(client, assignment, connection, monkeypatch):
     monkeypatch.setattr("app.worker.SCHEDULER_LOCK", -12345)
     # Shadow only the queue so a test can never claim a user's queued work.
-    for table in ["executions", "execution_events", "artifacts"]:
+    for table in ["executions", "execution_events", "artifacts", "execution_control"]:
         connection.execute(
             text(
                 f"CREATE TEMP TABLE {table} (LIKE public.{table} INCLUDING ALL)"
                 " ON COMMIT DROP"
             )
         )
+    connection.execute(
+        text("INSERT INTO pg_temp.execution_control(id,paused) VALUES(1,false)")
+    )
     task = (await client.post(tasks, json={**assignment, "status": "pending"})).json()
     return tasks + "/" + task["id"]
 
@@ -100,7 +103,6 @@ async def test_policy(client, pending, assignment, connection):
 
 
 async def test_fixture_content(client, pending, connection):
-    from app.worker import complete
 
     path = pending + "/executions"
     data = {"version": 1, "runtime": "fixture-v1"}
@@ -117,7 +119,14 @@ async def test_fixture_content(client, pending, connection):
         Session(connection, join_transaction_mode="create_savepoint") as db,
         db.begin(),
     ):
-        complete(db, execution_id, b"<script>untrusted</script>", None)
+        complete(
+            db,
+            execution_id,
+            b"<script>untrusted</script>",
+            None,
+            removed=True,
+            owner=WORKER,
+        )
     run = (await client.get(path)).json()[0]
     assert run["status"] == "succeeded"
     assert "content" not in run["artifact"]
@@ -131,23 +140,108 @@ async def test_fixture_content(client, pending, connection):
 
 @pytest.mark.parametrize("scenario", ["cancel", "failure", "expired"])
 async def test_no_artifact_on_failure(client, pending, connection, scenario):
-    from app.worker import complete
 
     path = pending + "/executions"
     await client.post(path, json={"version": 1, "runtime": "fixture-v1"})
     execution_id, _ = step(connection)
     if scenario == "cancel":
         await client.post(pending + "/cancel", json={"version": 2})
+        assert (await client.get(pending)).json()["status"] == "cancelling"
     if scenario == "expired":
-        assert step(connection)[1] == "execution.failed"
+        connection.execute(text("UPDATE pg_temp.executions SET deadline_at=now()"))
+        assert step(connection)[1] == "execution.stopping"
     with (
         Session(connection, join_transaction_mode="create_savepoint") as db,
         db.begin(),
     ):
         if scenario == "failure":
-            complete(db, execution_id, None, "Fixture failed.")
+            complete(
+                db, execution_id, None, "runtime_error", removed=True, owner=WORKER
+            )
         else:
-            complete(db, execution_id, b"discarded", None)
+            complete(db, execution_id, b"discarded", None, removed=True, owner=WORKER)
     run = (await client.get(path)).json()[0]
     assert run["artifact"] is None
-    assert run["status"] == ("cancelled" if scenario == "cancel" else "failed")
+    assert (
+        run["status"]
+        == {"expired": "timed_out", "cancel": "cancelled", "failure": "failed"}[
+            scenario
+        ]
+    )
+
+
+def finish(connection, execution_id, removed=True, error=None, owner=WORKER):
+    with (
+        Session(connection, join_transaction_mode="create_savepoint") as db,
+        db.begin(),
+    ):
+        complete(db, execution_id, b"fixture", error, removed=removed, owner=owner)
+
+
+async def test_emergency_and_unconfirmed_cleanup(
+    client, pending, connection, assignment
+):
+    path = pending + "/executions"
+    switch = "/api/v1/execution-control"
+    first = (
+        await client.post(path, json={"version": 1, "runtime": "fixture-v1"})
+    ).json()
+    eid, _ = step(connection)
+    second = (await client.post(tasks, json={**assignment, "status": "pending"})).json()
+    other = tasks + "/" + second["id"] + "/executions"
+    await client.post(other, json={"version": 1})
+    assert (
+        await client.post(switch + "/stop", headers={"x-aisc-csrf": ""})
+    ).status_code == 403
+    assert (await client.post(switch + "/stop")).json()["stopping"] == 1
+    assert (await client.get(other)).json()[0]["status"] == "cancelled"
+    assert (await client.post(other, json={"version": 2})).status_code == 409
+    finish(connection, eid, False)
+    assert (await client.post(switch + "/resume")).status_code == 409
+    row = (await client.get("/api/v1/executions/" + first["id"])).json()
+    assert row["status"] == "stopping" and row["finished_at"] is None
+    assert row["events"][-1]["kind"] == "cleanup.pending"
+    finish(connection, eid)
+    assert (await client.get(path)).json()[0]["status"] == "cancelled"
+    assert (await client.get(switch)).json()["paused"]
+    assert not (await client.post(switch + "/resume")).json()["paused"]
+    assert (await client.post(other, json={"version": 2})).status_code == 202
+
+
+async def test_lost_worker_and_bounded_retries(client, pending, connection):
+    from uuid import uuid4
+
+    path = pending + "/executions"
+    for version in range(1, 4):
+        data = {"runtime": "fixture-v1", "version": version}
+        response = await client.post(path, json=data)
+        assert response.status_code == 202
+        eid, _ = step(connection)
+        finish(connection, eid, owner=uuid4())
+        assert (await client.get(path)).json()[0]["status"] == "running"
+        connection.execute(
+            text("UPDATE pg_temp.executions SET heartbeat_at=now()-interval '12s'")
+        )
+        assert step(connection)[1] == "execution.stopping"
+        finish(connection, eid)
+        row = (await client.get(path)).json()[0]
+        assert row["status"] == "interrupted" and row["artifact"] is None
+        assert row["failure_code"] == "worker_lost"
+        assert row["can_retry"] == (version < 3)
+        assert row["retry_count"] == version - 1
+        assert (await client.post(path, json=data)).json()["id"] == row["id"]
+    assert (await client.post(path, json={**data, "version": 4})).status_code == 409
+    assert len((await client.get(path)).json()) == 3
+
+
+@pytest.mark.parametrize("running", [True, False])
+async def test_stop_attempt_preserves_task(client, pending, connection, running):
+    path = pending + "/executions"
+    row = (await client.post(path, json={"version": 1})).json()
+    if running:
+        step(connection)
+    url = "/api/v1/executions/" + row["id"] + "/cancel"
+    for _ in range(2):
+        assert (await client.post(url)).json()["status"] == "cancelled"
+    assert (await client.get(pending)).json()["status"] == "pending"
+    assert step(connection) is None

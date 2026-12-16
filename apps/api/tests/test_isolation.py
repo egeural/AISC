@@ -1,71 +1,91 @@
 import json
 import os
-import subprocess
-import time
 from unittest.mock import patch
 from uuid import uuid4
 
 import pytest
 
-from app.isolation import FIXTURE, IsolationError, command, generate
+from app.isolation import (
+    FIXTURE,
+    IsolationError,
+    create_args,
+    docker,
+    owned,
+    reconcile,
+    supervised,
+)
 
 
 def test_reject_unexpected_output():
-    with patch("app.isolation.subprocess.run") as run:
-        run.return_value.stdout = b"unexpected"
-        with pytest.raises(IsolationError, match="did not match"):
-            generate(uuid4())
+    with (
+        patch("app.isolation.docker", return_value="a" * 64),
+        patch("app.isolation.subprocess.Popen") as start,
+    ):
+        process = start.return_value.__enter__.return_value
+        process.communicate.return_value = (b"unexpected", None)
+        process.returncode = 0
+        with pytest.raises(IsolationError, match="invalid_output"):
+            supervised(uuid4(), uuid4(), lambda: True)
 
 
-def test_timeout_targets_only_created_container():
-    def timeout(args, **kwargs):
-        from pathlib import Path
+def test_cleanup_verifies_removal_and_refuses_ambiguous_identity():
+    eid, owner = uuid4(), uuid4()
+    with patch("app.isolation.docker", side_effect=["a" * 64, "", "a" * 64]) as cli:
+        assert not reconcile(eid, owner)
+        assert cli.call_args_list[1].args == ("rm", "-f", "a" * 64)
+    with patch("app.isolation.docker", return_value="invalid") as cli:
+        assert not reconcile(eid, owner)
+        assert cli.call_count == 1
+    with patch("app.isolation.docker", side_effect=IsolationError("docker_error")):
+        assert not reconcile(eid, owner)
 
-        Path(args[args.index("--cidfile") + 1]).write_text("a" * 64)
-        raise subprocess.TimeoutExpired(args, 15)
 
-    with patch("app.isolation.subprocess.run") as run:
-        run.side_effect = [subprocess.TimeoutExpired("docker", 15)]
-        with pytest.raises(IsolationError):
-            generate(uuid4())
-        assert run.call_count == 1
-        run.side_effect = lambda args, **kw: (
-            timeout(args, **kw)
-            if args[1] == "run"
-            else subprocess.CompletedProcess(args, 0)
-        )
-        with pytest.raises(IsolationError):
-            generate(uuid4())
-        assert run.call_args.args[0] == ["docker", "rm", "-f", "a" * 64]
+def test_lost_claim_before_start():
+    beats = iter([True, False])
+    with (
+        patch("app.isolation.docker", return_value="a" * 64),
+        patch("app.isolation.subprocess.Popen") as start,
+    ):
+        with pytest.raises(IsolationError, match="worker_lost"):
+            supervised(uuid4(), uuid4(), lambda: next(beats))
+        start.assert_not_called()
 
 
 @pytest.mark.skipif(os.getenv("AISC_TEST_DOCKER") != "1", reason="opt-in Docker check")
-def test_live_workspace(tmp_path):
-    execution_id = uuid4()
-    cidfile = tmp_path / "cid"
-    name = f"aisc-fixture-{execution_id}"
-    # Hold stdin open while inspecting the real production launcher.
-    with subprocess.Popen(
-        command(execution_id, cidfile), stdin=subprocess.PIPE, stdout=subprocess.PIPE
-    ) as proc:
-        try:
-            for _ in range(100):
-                if cidfile.exists() and cidfile.read_text().strip():
-                    break
-                time.sleep(0.05)
-            info = json.loads(subprocess.check_output(["docker", "inspect", name]))[0]
-            host = info["HostConfig"]
-            assert info["Config"]["User"] == "65534:65534"
-            assert host["NetworkMode"] == "none" and host["ReadonlyRootfs"]
-            assert host["CapDrop"] == ["ALL"] and not host["Privileged"]
-            assert any("no-new-privileges" in flag for flag in host["SecurityOpt"])
-            assert not host["Binds"] and not host.get("Mounts")
-            assert set(host["Tmpfs"]) == {"/workspace"}
-            assert host["PidsLimit"] == 32 and host["NanoCpus"] == 500000000
-            assert host["Memory"] == host["MemorySwap"] == 64 * 1024 * 1024
-        finally:
-            out, _ = proc.communicate(FIXTURE.read_bytes(), timeout=10)
-    assert proc.returncode == 0 and out == generate(uuid4())
-    assert not subprocess.check_output(
-        ["docker", "ps", "-aq", "--filter", "name=" + name]
-    )
+def test_live_workspace():
+    execution_id, owner = uuid4(), uuid4()
+    cid = docker(*create_args(execution_id, owner))
+    try:
+        assert not owned(execution_id, uuid4())
+        assert owned(execution_id, owner) == cid
+        info = json.loads(docker("inspect", cid))[0]
+        host = info["HostConfig"]
+        assert info["Config"]["User"] == "65534:65534"
+        assert host["NetworkMode"] == "none" and host["ReadonlyRootfs"]
+        assert host["CapDrop"] == ["ALL"] and not host["Privileged"]
+        assert any("no-new-privileges" in flag for flag in host["SecurityOpt"])
+        assert not host["Binds"] and not host.get("Mounts")
+        assert set(host["Tmpfs"]) == {"/workspace"}
+        assert host["PidsLimit"] == 32 and host["NanoCpus"] == 500000000
+        assert host["Memory"] == host["MemorySwap"] == 64 * 1024 * 1024
+    finally:
+        assert reconcile(execution_id, owner)
+    assert not owned(execution_id, owner)
+    result = supervised(execution_id, owner, lambda: True)
+    assert result == FIXTURE.read_bytes().replace(b"__COMPONENT__", b"WorkoutSummary")
+    assert not owned(execution_id, owner)
+
+
+@pytest.mark.skipif(os.getenv("AISC_TEST_DOCKER") != "1", reason="opt-in Docker check")
+def test_live_cancel_during_process(monkeypatch):
+    from app import isolation
+
+    eid, owner = uuid4(), uuid4()
+    monkeypatch.setattr(isolation, "SCRIPT", "sleep 10\n" + isolation.SCRIPT)
+    beats = iter([True, True, False])
+    try:
+        with pytest.raises(IsolationError, match="worker_lost"):
+            supervised(eid, owner, lambda: next(beats))
+    finally:
+        assert reconcile(eid, owner)
+    assert not owned(eid, owner)

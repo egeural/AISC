@@ -1,11 +1,11 @@
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Box, Play } from 'lucide-react'
-import { history, simulate, readSource, type Artifact, type Execution, type Runtime } from '../services/executions'
+import { cancelAttempt, history, simulate, readSource, type Artifact, type Execution, type Runtime } from '../services/executions'
 import type { Task } from '../services/tasks'
 
 function active(run?: Execution) {
-  return run?.status === 'queued' || run?.status === 'running'
+  return run?.status === 'stopping' || run?.status === 'queued' || run?.status === 'running'
 }
 
 function SourceViewer({ file }: { file: Artifact }) {
@@ -44,12 +44,19 @@ function Timeline({ run }: { run: Execution }) {
         <span title={event.kind}>{event.message}</span>
       </li>)}
     </ol>
+    {run.status === 'stopping' && <p>Stopping · waiting for Docker confirmation</p>}
+    {run.status === 'running' && run.deadline_at && <p>
+      Deadline {new Date(run.deadline_at).toLocaleTimeString()}
+      {run.heartbeat_at && ' · Heartbeat ' + new Date(run.heartbeat_at).toLocaleTimeString()}
+    </p>}
+    {run.failure_code && <p className="mt-2">Reason · {run.failure_code.replaceAll('_', ' ')}</p>}
+    {run.retry_count > 0 && <p>Manual retry {run.retry_count} of 2</p>}
     {run.artifact && <SourceViewer file={run.artifact} />}
     {run.status === 'queued' && <p className="mt-3">Waiting for the local worker. If this persists, check that the worker is running.</p>}
   </div>
 }
 
-export default function Simulation({ task, token }: { task: Task, token: string }) {
+export default function Simulation({ task, token, paused }: { task: Task, token: string, paused?: boolean }) {
   const client = useQueryClient()
   const queryKey = ['executions', task.id]
   const runs = useQuery({
@@ -69,21 +76,38 @@ export default function Simulation({ task, token }: { task: Task, token: string 
       ])
     },
   })
+  const cancel = useMutation({
+    mutationFn: (id: string) => cancelAttempt(id, token),
+    onSettled: () => client.invalidateQueries({ queryKey }),
+  })
   const latest = runs.data?.[0]
+  function previousFailure(runtime: Runtime) {
+    const last = runs.data?.find(run => run.runtime === runtime)
+    return last && ['failed', 'timed_out', 'interrupted'].includes(last.status) ? last : undefined
+  }
+  const fake = previousFailure('fake-v1')
+  const fixture = previousFailure('fixture-v1')
   if (task.status === 'cancelled' && !latest && !runs.isError) return null
   return <section className="mt-5 border-t border-slate-200 pt-4">
     <div className="flex items-center flex-wrap justify-between gap-3">
       <h3 className="simulation-title">Execution history</h3>
       {task.status === 'pending' && !active(latest) &&
-        <fieldset className="flex flex-wrap gap-2" disabled={!task.eligible || !runs.data || runs.isError || start.isPending}>
-          <button onClick={() => start.mutate('fake-v1')}>
-            <Play size={15} />{latest?.runtime === 'fake-v1' ? 'Run again' : 'Run simulation'}
+        <fieldset className="flex flex-wrap gap-2" disabled={paused || !task.eligible || !runs.data || runs.isError || start.isPending}>
+          <button disabled={fake && !fake.can_retry} onClick={() => start.mutate('fake-v1')}>
+            <Play size={15} />{fake ? 'Retry simulation' : latest?.runtime === 'fake-v1' ? 'Run again' : 'Run simulation'}
           </button>
-          <button className="primary" onClick={() => start.mutate('fixture-v1')}>
-            <Box size={16} />Run isolated fixture
+          <button className="primary" disabled={fixture && !fixture.can_retry} onClick={() => start.mutate('fixture-v1')}>
+            <Box size={16} />{fixture ? 'Retry fixture' : 'Run isolated fixture'}
           </button>
         </fieldset>}
     </div>
+    {[fake, fixture].map(run => run && !run.can_retry && <p key={run.id} role="alert">
+      {run.runtime} · {run.retry_count >= 2 ? 'Retry limit reached.' : 'Review required before retrying.'}
+    </p>)}
+    {latest && ['queued','running'].includes(latest.status) &&
+      <button className="danger mt-3" disabled={cancel.isPending}
+        onClick={() => cancel.mutate(latest.id)}>Stop attempt</button>}
+    {cancel.error && <p role="alert">{cancel.error.message}</p>}
     {runs.isError && <div role="alert">History unavailable. <button onClick={() => void runs.refetch()}>Retry</button></div>}
     {start.error && <p role="alert">{start.error.message}</p>}
     {latest && <div className="mt-4 rounded-xl bg-slate-50 p-4">

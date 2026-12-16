@@ -12,7 +12,12 @@ export type Execution = {
   runtime: string
   employee_name: string
   employee_version: number
-  status: 'queued' | 'running' | 'succeeded' | 'failed' | 'cancelled'
+  heartbeat_at: string | null
+  deadline_at: string | null
+  failure_code: string | null
+  retry_count: number
+  can_retry: boolean
+  status: 'stopping' | 'timed_out' | 'interrupted' | 'queued' | 'running' | 'succeeded' | 'failed' | 'cancelled'
   created_at: string
   started_at: string | null
   finished_at: string | null
@@ -48,4 +53,35 @@ export async function readSource(id: string): Promise<string> {
     throw new Error('Unable to load verified source.')
   }
   return response.text()
+}
+
+export type Control = {
+  online: boolean
+  paused: boolean
+  stopping: number
+  heartbeat_at: string | null
+}
+
+export async function readControl(): Promise<Control> {
+  const response = await fetch('/api/v1/execution-control', {
+    cache: 'no-store', signal: AbortSignal.timeout(5000),
+  })
+  if (!response.ok) throw new Error('Worker status unavailable.')
+  return response.json()
+}
+
+async function command(url: string, token: string) {
+  const response = await fetch(url, {
+    method: 'POST', headers: { 'X-AISC-CSRF': token }, signal: AbortSignal.timeout(8000),
+  })
+  if (!response.ok) throw new Error('Control request unconfirmed. Refresh and check the current status.')
+  return response.json()
+}
+
+export function switchQueue(action: 'stop' | 'resume', token: string): Promise<Control> {
+  return command('/api/v1/execution-control/' + action, token)
+}
+
+export function cancelAttempt(id: string, token: string): Promise<Execution> {
+  return command('/api/v1/executions/' + id + '/cancel', token)
 }

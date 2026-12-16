@@ -76,3 +76,5 @@ article .badge { text-transform: capitalize; }
 [data-state=running], [data-state=queued] { color: #4237ba; background: #eeedff; }
 [data-state=succeeded] { color: #087252; background: #e3f8ef; }
 [data-state=failed] { color: #af3035; background: #ffeded; }
+[data-state=stopping], [data-state=cancelling] { color: #864704; background: #fff3d9; }
+[data-state=timed_out], [data-state=interrupted] { color: #af3035; background: #ffeded; }

@@ -64,7 +64,7 @@ class TaskView(TaskFields):
     project_name: str
     employee_name: str
     eligible: bool
-    status: Literal["draft", "pending", "cancelled"]
+    status: Literal["draft", "pending", "cancelling", "cancelled"]
     version: int
     created_at: datetime
     updated_at: datetime

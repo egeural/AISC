@@ -1,6 +1,8 @@
 import { useState, type FormEvent } from 'react'
 import { Link, useSearchParams } from 'react-router'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import WorkerControls from './WorkerControls'
+import { readControl } from '../services/executions'
 import Simulation from './Simulation'
 import { ListChecks, Plus } from 'lucide-react'
 import { listProjects, type Project } from '../services/projects'
@@ -89,7 +91,11 @@ export default function Tasks() {
   const [editing, edit] = useState<Task | 'new' | null>(null)
   const [confirm, ask] = useState('')
   const projects = useQuery({ queryKey: ['projects'], queryFn: listProjects, retry: false })
-  const tasks = useQuery({ queryKey: ['tasks'], queryFn: listTasks, retry: false })
+  const control = useQuery({ queryKey: ['control'], queryFn: readControl, retry: false, refetchInterval: 2500 })
+  const tasks = useQuery({
+    queryKey: ['tasks'], queryFn: listTasks, retry: false,
+    refetchInterval: query => query.state.data?.tasks.some(t => t.status === 'cancelling') ? 1000 : false,
+  })
   const save = useMutation({
     mutationFn: (change: TaskChange) => changeTask(tasks.data!.token, change),
     onSuccess(saved, change) {
@@ -124,6 +130,8 @@ export default function Tasks() {
         onClick={() => { save.reset(); ask(''); edit('new') }}><Plus size={17} />New task</button>}
     </div>
     <p className="mb-5">The isolated fixture creates a sample WorkoutSummary.tsx in Docker. Both modes leave tasks pending and use no AI.</p>
+    {tasks.data && <WorkerControls state={control.data} token={tasks.data.token} />}
+    {control.isError && <p role="alert">Worker status unavailable. Check the API connection.</p>}
     {failed && <div role="alert">Unable to refresh tasks or projects.{' '}
       <button onClick={() => { void tasks.refetch(); void projects.refetch() }}>Retry</button></div>}
     {(projects.isPending || tasks.isPending) && <p>Loading tasks…</p>}
@@ -156,7 +164,7 @@ export default function Tasks() {
           <ul className="list-disc pl-5 mt-2 text-sm space-y-1">
             {task.acceptance_criteria.map((item, index) => <li key={index}>{item}</li>)}
           </ul>
-          {task.status !== 'cancelled' && <fieldset disabled={busy} className="flex flex-wrap gap-2 mt-5">
+          {task.status !== 'cancelled' && task.status !== 'cancelling' && <fieldset disabled={busy} className="flex flex-wrap gap-2 mt-5">
             {confirm === task.id ? <>
               <button onClick={() => ask('')}>Keep task</button>
               <button className="danger" onClick={() => save.mutate({ action: 'cancel', task })}>Confirm cancellation</button>
@@ -169,7 +177,7 @@ export default function Tasks() {
               <button className="danger" onClick={() => ask(task.id)}>Cancel task</button>
             </>}
           </fieldset>}
-          {task.status !== 'draft' && <Simulation task={task} token={tasks.data!.token} />}
+          {task.status !== 'draft' && <Simulation paused={control.isError || !control.data || control.data.paused} task={task} token={tasks.data!.token} />}
         </article>)}
       </section>}
   </main>

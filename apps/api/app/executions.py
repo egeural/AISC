@@ -20,7 +20,21 @@ from sqlalchemy.orm import Mapped, Session, mapped_column, relationship
 from app.employees import Base, Employee, EmployeeView
 from app.tasks import Task, eligible_member
 
-ACTIVE = ("queued", "running")
+ACTIVE = ("queued", "running", "stopping")
+MAX_RETRIES = 2
+RETRYABLE = {"ineligible", "worker_lost", "deadline", "docker_error", "runtime_error"}
+
+
+class Control(Base):
+    __tablename__ = "execution_control"
+    id: Mapped[int] = mapped_column(primary_key=True, autoincrement=False)
+    paused: Mapped[bool]
+    heartbeat_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+def control(db: Session) -> Control:
+    # Serialize stop, admission, and worker claims before locking tasks.
+    return db.get(Control, 1, with_for_update=True)
 
 
 class Event(Base):
@@ -67,7 +81,7 @@ class Execution(Base):
             "one_active_per_task",
             "task_id",
             unique=True,
-            postgresql_where=text("status IN ('queued','running')"),
+            postgresql_where=text("status IN ('queued','running','stopping')"),
         ),
         Index(
             "one_simulation_running",
@@ -79,6 +93,11 @@ class Execution(Base):
 
     id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
     task_id: Mapped[UUID] = mapped_column(ForeignKey("tasks.id"))
+    worker_id: Mapped[UUID | None]
+    heartbeat_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    deadline_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    failure_code: Mapped[str | None] = mapped_column(String(40))
+    retry_count: Mapped[int] = mapped_column(default=0, server_default="0")
     request_version: Mapped[int]
     attempt: Mapped[int]
     snapshot: Mapped[dict] = mapped_column(JSONB)
@@ -119,7 +138,21 @@ class ExecutionView(BaseModel):
     id: UUID
     task_id: UUID
     attempt: int
-    status: Literal["queued", "running", "succeeded", "failed", "cancelled"]
+    status: Literal[
+        "queued",
+        "running",
+        "stopping",
+        "timed_out",
+        "interrupted",
+        "succeeded",
+        "failed",
+        "cancelled",
+    ]
+    heartbeat_at: datetime | None
+    deadline_at: datetime | None
+    failure_code: str | None
+    retry_count: int
+    can_retry: bool
     created_at: datetime
     started_at: datetime | None
     finished_at: datetime | None
@@ -144,9 +177,16 @@ class ExecutionView(BaseModel):
                     "started_at",
                     "finished_at",
                     "events",
+                    "heartbeat_at",
+                    "deadline_at",
+                    "failure_code",
+                    "retry_count",
                     "artifact",
                 )
             },
+            can_retry=run.status not in ACTIVE
+            and run.failure_code in RETRYABLE
+            and run.retry_count < MAX_RETRIES,
             employee_name=employee["name"],
             employee_version=employee["version"],
             runtime=run.snapshot["runtime"],
@@ -174,12 +214,25 @@ def enqueue(
         raise Conflict("An execution is already active.")
     if not eligible_member(db, task.project_id, task.employee_id):
         raise Conflict("The assignee is no longer eligible.")
+    retries = 0
+    previous = db.scalar(
+        attempts.where(Execution.snapshot["runtime"].astext == runtime)
+        .order_by(Execution.attempt.desc())
+        .limit(1)
+    )
+    if previous and previous.status in ("failed", "interrupted", "timed_out"):
+        if previous.failure_code not in RETRYABLE:
+            raise Conflict("This failure requires review before another run.")
+        retries = previous.retry_count + 1
+        if retries > MAX_RETRIES:
+            raise Conflict("Retry limit reached for this task and runtime.")
     employee = db.get(Employee, task.employee_id)
     run = Execution(
         task_id=task.id,
         request_version=version,
         attempt=last.attempt + 1 if last else 1,
         status="queued",
+        retry_count=retries,
         snapshot={
             "runtime": runtime,
             "employee": EmployeeView.model_validate(employee).model_dump(mode="json"),
@@ -192,19 +245,50 @@ def enqueue(
         },
     )
     task.version += 1
+    if retries:
+        run.snapshot["retry_of"] = str(previous.id)
     run.record("execution.queued", "Execution queued for the local worker.")
     db.add(run)
     db.flush()
     return run
 
 
-def cancel_active(db: Session, task_id: UUID):
+def stop(run: Execution, reason: str) -> None:
+    if run.status not in ("queued", "running"):
+        return
+    run.failure_code = reason
+    if run.status == "running" and run.snapshot["runtime"] == "fixture-v1":
+        run.status = "stopping"
+        run.record("execution.stopping", "Waiting for Docker cleanup confirmation.")
+        run.next_step_at = func.now()
+    else:
+        finish_stop(run)
+
+
+def finish_stop(run: Execution):
+    status, message = {
+        "deadline": ("timed_out", "Execution deadline exceeded."),
+        "worker_lost": ("interrupted", "Worker heartbeat expired."),
+        "cancelled": ("cancelled", "Execution cancelled."),
+        "emergency": ("cancelled", "Stopped by the emergency switch."),
+        "ineligible": ("failed", "Assignment no longer eligible."),
+        "invalid_output": ("failed", "Fixture validation failed. Review required."),
+        "docker_error": (
+            "failed",
+            "Docker failure. Check the daemon and pinned image.",
+        ),
+        "runtime_error": ("failed", "Fixture runtime failed."),
+    }[run.failure_code]
+    run.finish(status, message)
+
+
+def cancel_active(db: Session, task_id: UUID) -> bool:
     active = db.scalar(
         select(Execution)
         .where(Execution.task_id == task_id, Execution.status.in_(ACTIVE))
         .with_for_update()
     )
     if active:
-        active.finish(
-            "cancelled", "Task cancelled. Any unfinished output will be discarded."
-        )
+        stop(active, "cancelled")
+        return active.status == "stopping"
+    return False

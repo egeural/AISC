@@ -35,7 +35,9 @@ it('queues with a version and hides the action during an active run', async () =
   await vi.waitFor(() => expect((screen.getByRole('button', {name: 'Run simulation'}) as HTMLButtonElement).matches(':disabled')).toBe(false))
   fireEvent.click(screen.getByRole('button', {name: 'Run simulation'}))
   await screen.findByText('Queued locally')
-  expect(screen.queryByRole('button')).toBeNull()
+  screen.getByRole('button', { name: 'Stop attempt' })
+  expect(screen.queryByRole('button', { name: 'Run simulation' })).toBeNull()
+  expect(screen.queryByRole('button', { name: 'Run isolated fixture' })).toBeNull()
   expect(request.mock.calls[1][1]).toMatchObject({
     method: 'POST', headers: { 'X-AISC-CSRF': 'test' }, body: '{"version":4,"runtime":"fake-v1"}',
   })
@@ -66,4 +68,17 @@ it('requests the fixed Docker runtime and displays artifact text without executi
   expect(document.querySelector('img')).toBeNull()
   expect(JSON.parse(request.mock.calls[1][1].body)).toEqual({version: 4, runtime: 'fixture-v1'})
   expect(request.mock.calls.at(-1)?.[0]).toBe('/api/v1/artifacts/output/content')
+})
+
+it('prevents retry after two failed recovery attempts', async () => {
+  const exhausted = { ...run, status: 'timed_out', failure_code: 'deadline', retry_count: 2, can_retry: false }
+  mount(vi.fn().mockResolvedValue(Response.json([exhausted])))
+  await screen.findByText(/Retry limit reached/)
+  expect(screen.getByRole('button', {name: 'Retry simulation'}).matches(':disabled')).toBe(true)
+})
+
+it('keeps starts unavailable during unconfirmed container cleanup', async () => {
+  mount(vi.fn().mockResolvedValue(Response.json([{ ...run, status: 'stopping' }])))
+  await screen.findByText(/waiting for Docker confirmation/)
+  expect(screen.queryByRole('button')).toBeNull()
 })

@@ -12,7 +12,7 @@ export type Task = Assignment & {
   project_name: string
   employee_name: string
   eligible: boolean
-  status: 'draft' | 'pending' | 'cancelled'
+  status: 'draft' | 'pending' | 'cancelling' | 'cancelled'
 }
 
 export type TaskChange =

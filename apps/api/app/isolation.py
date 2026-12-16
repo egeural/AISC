@@ -3,7 +3,6 @@
 import hashlib
 import subprocess
 from pathlib import Path
-from tempfile import TemporaryDirectory
 from uuid import UUID
 
 IMAGE = "alpine@sha256:49340b346798875b5592e5d420241f2f9cfba5f47e62ebb1446a1b34734e898f"
@@ -27,10 +26,9 @@ class IsolationError(Exception):
     """Only static, safe descriptions may reach the event stream."""
 
 
-def command(execution_id: UUID, cidfile: Path) -> list[str]:
+def create_args(execution_id: UUID, owner: UUID) -> list[str]:
     args = [
-        "docker",
-        "run",
+        "create",
         "--rm",
         "--pull=never",
         "--interactive",
@@ -38,8 +36,8 @@ def command(execution_id: UUID, cidfile: Path) -> list[str]:
         f"aisc-fixture-{execution_id}",
         "--label",
         f"aisc.execution={execution_id}",
-        "--cidfile",
-        str(cidfile),
+        "--label",
+        f"aisc.worker={owner}",
         "--user=65534:65534",
         "--network=none",
         "--read-only",
@@ -59,45 +57,81 @@ def command(execution_id: UUID, cidfile: Path) -> list[str]:
     return [*args, IMAGE, "/bin/sh", "-c", SCRIPT]
 
 
-def cleanup(cidfile: Path):
-    if not cidfile.exists():
-        return
-    cid = cidfile.read_text().strip()
-    if len(cid) != 64 or any(c not in "0123456789abcdef" for c in cid):
-        raise IsolationError("Could not verify the container identity.")
-    # --rm normally wins this race. Only target the ID Docker issued for this run.
-    result = subprocess.run(["docker", "rm", "-f", cid], capture_output=True, timeout=5)
-    if result.returncode and b"No such container" not in result.stderr:
-        raise IsolationError("Container cleanup could not be confirmed.")
-
-
-def generate(execution_id: UUID) -> bytes:
-    try:
-        template = FIXTURE.read_bytes()
-        expected = template.replace(b"__COMPONENT__", b"WorkoutSummary")
-        if not 0 < len(expected) <= MAX_BYTES:
-            raise IsolationError("Fixture size outside the allowed range.")
-        with TemporaryDirectory() as directory:
-            cidfile = Path(directory) / "cid"
-            try:
-                result = subprocess.run(
-                    command(execution_id, cidfile),
-                    input=template,
-                    capture_output=True,
-                    timeout=15,
-                    check=True,
-                )
-            except subprocess.SubprocessError:
-                cleanup(cidfile)
-                raise
-        if result.stdout != expected:
-            raise IsolationError("Container output did not match the fixture.")
-        return result.stdout
-    except (OSError, subprocess.SubprocessError) as exc:
-        raise IsolationError(
-            "Fixture failed. Check Docker and the pinned image."
-        ) from exc
-
-
 def checksum(content: bytes) -> str:
     return hashlib.sha256(content).hexdigest()
+
+
+def docker(*args: str) -> str:
+    try:
+        return subprocess.run(
+            ["docker", *args], capture_output=True, check=True, timeout=4, text=True
+        ).stdout.strip()
+    except (OSError, subprocess.SubprocessError) as exc:
+        raise IsolationError("docker_error") from exc
+
+
+def owned(execution_id: UUID, owner: UUID | None) -> str:
+    """Filter by the persisted attempt, exact container name and worker identity."""
+    filters = [
+        "--filter",
+        f"label=aisc.execution={execution_id}",
+        "--filter",
+        f"name=^/aisc-fixture-{execution_id}$",
+    ]
+    if owner:
+        filters.extend(["--filter", f"label=aisc.worker={owner}"])
+    cid = docker("ps", "-aq", "--no-trunc", *filters)
+    if cid and (len(cid) != 64 or any(c not in "0123456789abcdef" for c in cid)):
+        raise IsolationError("docker_error")
+    return cid
+
+
+def reconcile(execution_id: UUID, owner: UUID | None) -> bool:
+    try:
+        cid = owned(execution_id, owner)
+        if cid:
+            try:
+                docker("rm", "-f", cid)
+            except IsolationError:
+                pass  # Auto-removal may have raced us. Verify independently.
+        return not owned(execution_id, owner)
+    except IsolationError:
+        return False
+
+
+def supervised(execution_id: UUID, owner: UUID, heartbeat) -> bytes:
+    """Create first, then fence the start by the immutable container ID."""
+    template = FIXTURE.read_bytes()
+    expected = template.replace(b"__COMPONENT__", b"WorkoutSummary")
+    if not 0 < len(expected) <= MAX_BYTES:
+        raise IsolationError("invalid_output")
+    if not heartbeat():
+        raise IsolationError("worker_lost")
+    cid = docker(*create_args(execution_id, owner))
+    if not cid or owned(execution_id, owner) != cid or not heartbeat():
+        raise IsolationError("worker_lost")
+    with subprocess.Popen(
+        ["docker", "start", "-ai", cid],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.DEVNULL,
+    ) as process:
+        try:
+            data = template
+            while True:
+                try:
+                    output, _ = process.communicate(input=data, timeout=0.5)
+                    break
+                except subprocess.TimeoutExpired:
+                    data = None
+                    if not heartbeat():
+                        raise IsolationError("worker_lost") from None
+        finally:
+            if process.poll() is None:
+                process.kill()
+                process.wait()
+    if process.returncode:
+        raise IsolationError("runtime_error")
+    if output != expected:
+        raise IsolationError("invalid_output")
+    return output
