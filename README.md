@@ -1,6 +1,14 @@
 # AISC
 
-AI Software Company is a personal development platform in progress. Milestone 4 supports employee profiles, project teams and manual tasks. No worker or AI runtime is enabled.
+AI Software Company is a personal development platform in progress. Milestone 5 supports employee profiles, project teams, manual tasks and a local simulation worker.
+
+## First simulation
+
+Start the three processes below. Open [Tasks](http://127.0.0.1:5173/tasks) and choose **Run simulation** on a pending task with an eligible assignee. If you are starting from scratch, create an employee, assign them to a project and submit a task first.
+
+The worker advances one simulation at a time. The page polls active attempts every second. A successful simulation takes about six seconds after starting. Expand earlier attempts after using **Run again**. Each run exercises the queue and history only. No source files, AI calls, commands or actual acceptance checks are involved. The task stays pending.
+
+With the worker stopped, a request stays queued or a running attempt pauses. Restart the worker to continue. Confirming **Cancel task** also ends its active simulation and permanently cancels the task. To test interruption without cancelling the task, stop only the worker.
 
 ## Task walkthrough
 
@@ -20,7 +28,7 @@ After starting both servers, open [Employees](http://127.0.0.1:5173/employees) u
 
 **Disable** and **Enable** are reversible. Save edits before changing status. **Archive** requires confirmation and permanently locks the record. Open **Archived** to inspect it. A version conflict leaves the draft visible. Copy any changes you need before refreshing.
 
-For an existing checkout, use the restart instructions below to apply migrations through 0004 and restart both servers. No new dependencies are needed.
+For an existing checkout, use the restart instructions below to apply migrations through 0005 and restart both servers. No new dependencies are needed.
 
 ## Local setup
 
@@ -62,13 +70,20 @@ cd apps/web
 npm run dev
 ```
 
+In terminal three, from the root, start the simulation worker after migrations finish.
+
+```sh
+cd apps/api
+.venv/bin/python -m app.worker
+```
+
 Open [System overview](http://127.0.0.1:5173/) or [API docs](http://127.0.0.1:8000/docs). Both cards should show Connected. Refresh runs a new check. The active page also polls every 15 seconds. Vite proxies both checks in development. The static build needs equivalent routing if served separately.
 
-Stop both foreground servers with Ctrl+C. Run `docker compose stop db` from the root to stop PostgreSQL and keep the volume. Database initialization runs only on an empty volume. Editing passwords in the file alone cannot rotate an existing database login.
+Stop the worker and both foreground servers with Ctrl+C. Run `docker compose stop db` from the root to stop PostgreSQL and keep the volume. Database initialization runs only on an empty volume. Editing passwords in the file alone cannot rotate an existing database login.
 
 ## Verify
 
-With PostgreSQL running and migrations applied, use the following commands from the root. Employee, project and task integration tests use real PostgreSQL inside transactions that roll back after each test.
+With PostgreSQL running and migrations applied, use the following commands from the root. Employee, project, task and execution integration tests use real PostgreSQL inside transactions that roll back after each test.
 
 ```sh
 (cd apps/api && .venv/bin/ruff check . && .venv/bin/ruff format --check . && .venv/bin/pytest -q)

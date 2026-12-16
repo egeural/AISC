@@ -38,8 +38,16 @@ GET /api/v1/tasks lists tasks newest first and accepts an optional project_id. P
 | Draft | POST /api/v1/tasks/{id}/submit | Pending |
 | Draft or pending | POST /api/v1/tasks/{id}/cancel | Cancelled |
 
-Cancellation remains available if the assignee becomes ineligible. Pending tasks have no execution attempts. Cancelled records are terminal. Creation does not deduplicate repeated requests. Check the list after an ambiguous network failure before resubmitting.
+Cancellation remains available if the assignee becomes ineligible. A pending task can have multiple simulated attempts. Cancelled records are terminal. Creation does not deduplicate repeated requests. Check the list after an ambiguous network failure before resubmitting.
 
-## Proposed evolution
+## Simulation queue
 
-Keep the API and future worker in one Python package. Use transactions to claim queued work, retain individual attempts and stream persisted events. Start with deterministic fake execution. Isolate workspaces before adding a real provider. Reevaluate distributed queues and workflow frameworks when concurrent work warrants them.
+Migration 0005 introduces executions and execution_events. A pending task remains pending after simulation because no deliverable was verified. Submission alone never enqueues work.
+
+POST /api/v1/tasks/{id}/executions accepts the current task version and returns HTTP 202. The API locks the task and uses the task ID and submitted version as the request identity. The original request snapshots the employee and assignment, increments the task version, and persists the queued attempt and first event in one transaction. Replaying that version retrieves the original attempt even after completion. A deliberate rerun uses the newer version and a fresh UUID. Unique indexes constrain active attempts per task and running attempts across this single-user installation.
+
+GET /api/v1/tasks/{id}/executions returns attempts newest first with their ordered events. GET /api/v1/executions/{id} retrieves one attempt. The dashboard polls active histories once per second. It fetches a full history per submitted task, suitable for small local datasets. Consider pagination and SSE if histories grow.
+
+The separate Python worker wakes every half second. It takes a transaction-scoped PostgreSQL advisory lock to serialize the single execution slot. A running simulation takes precedence over the oldest queued request. The worker locks the task and attempt in that order, checks current membership and status, and commits one deterministic step with its event. It sleeps outside transactions. The initial queue event and four fixed fake-v1 events define the checkpoint sequence. Preserve that sequence for in-flight attempts if the fake runtime changes.
+
+Eligibility loss fails the attempt. Task cancellation also cancels its active attempt in the same transaction. No automatic retries are scheduled. A stopped worker can resume from the last committed event because the fake steps have no external side effects. Real coding processes will require separate supervision, deadlines and reconciliation before retrying work.

@@ -6,7 +6,9 @@
 | 2. First Employee | Implemented | Create, edit, disable and archive a persistent employee |
 | 3. First Project | Implemented | Assign an eligible employee to a sandbox project |
 | 4. First Task | Implemented | Persist and validate a manual assignment |
-| 5–7. Execution pipeline | Proposed | Fake runtime, isolated workspaces, history, cancellation and recovery pass acceptance tests |
+| 5. First Simulated Execution | Implemented | Explicit requests queue durable fake attempts with ordered progress and history |
+| 6. Isolated Execution | Proposed | Disposable restricted workspace produces retained fixture artifacts |
+| 7. Execution Reliability | Proposed | Validate deadlines, termination, cleanup and recovery for isolated processes |
 | 8. First AI Employee | Requires separate approval | One authorized real runtime produces independently validated output |
 
-CI, multi-agent collaboration, GitHub publication and AWS deployment are outside Milestone 4. See PROJECT_SPEC.md for future requirements. No paid calls are authorized.
+CI, multi-agent collaboration, GitHub publication and AWS deployment are outside Milestone 5. See PROJECT_SPEC.md for future requirements. No paid calls are authorized.
