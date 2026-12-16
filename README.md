@@ -1,2 +1,60 @@
 # AISC
 
+AI Software Company is a personal development platform in progress. Milestone 1 is a local system dashboard backed by FastAPI and PostgreSQL. It has no employee, task or AI execution functionality yet.
+
+## Local setup
+
+Use Python 3.12, Node 24 with npm, and Docker Desktop with Compose running. Run these commands from the repository root in a POSIX shell. Use a directory unique to this checkout so Compose project names do not collide.
+
+On first setup, install uv locally and generate two independent passwords. The exclusive file creation protects an existing configuration. Keep the generated file for the lifetime of the database volume.
+
+```sh
+python3 -m venv .tools
+.tools/bin/python -m pip install uv==0.13.16
+(umask 077 && python3 - <<'PY'
+import secrets
+with open(".env", "x") as config:
+    for name in ("POSTGRES_PASSWORD", "AISC_DB_PASSWORD"):
+        print(name + "=" + secrets.token_hex(32), file=config)
+PY
+)
+(cd apps/api && ../../.tools/bin/uv sync --locked --python 3.12)
+(cd apps/web && npm ci)
+```
+
+See `.env.example` for variable names. If port 5432 is occupied, set `AISC_DB_PORT` to a free port in the root `.env` before starting. Reserve ports 8000 and 5173 for the API and dashboard.
+
+## Start or restart
+
+In terminal one, from the root, run the database, migrations and API.
+
+```sh
+docker compose up -d --wait db
+cd apps/api
+.venv/bin/alembic upgrade head
+.venv/bin/uvicorn app.main:app --host 127.0.0.1 --port 8000
+```
+
+In terminal two, from the root, run the dashboard.
+
+```sh
+cd apps/web
+npm run dev
+```
+
+Open [System overview](http://127.0.0.1:5173/) or [API docs](http://127.0.0.1:8000/docs). Both cards should show Connected. Refresh runs a new check. The active page also polls every 15 seconds. Vite proxies both checks in development. The static build needs equivalent routing if served separately.
+
+Stop both foreground servers with Ctrl+C. Run `docker compose stop db` from the root to stop PostgreSQL and keep the volume. Database initialization runs only on an empty volume. Editing passwords in the file alone cannot rotate an existing database login.
+
+## Verify
+
+With PostgreSQL running and migrations applied, use the following commands from the root. Integration tests read the local database and do not reset it.
+
+```sh
+(cd apps/api && .venv/bin/ruff check . && .venv/bin/ruff format --check . && .venv/bin/pytest -q)
+(cd apps/web && npm test && npm run typecheck && npm run build)
+```
+
+For a manual outage check, stop only the AISC database. Refresh the dashboard. The API should stay connected and PostgreSQL should show Unavailable. Restart with `docker compose up -d --wait db` and refresh. If the API itself is down, database status should be Unknown.
+
+Read the [architecture](docs/ARCHITECTURE.md), [local security boundaries](docs/SECURITY.md), [roadmap](docs/ROADMAP.md) and [original specification](docs/PROJECT_SPEC.md).
