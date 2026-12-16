@@ -1,0 +1,4 @@
+\getenv password AISC_DB_PASSWORD
+CREATE ROLE aisc LOGIN PASSWORD :'password';
+GRANT CONNECT ON DATABASE aisc TO aisc;
+GRANT USAGE, CREATE ON SCHEMA public TO aisc;
