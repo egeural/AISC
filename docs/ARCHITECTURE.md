@@ -25,7 +25,20 @@ Migration 0003 adds projects and project_employees. Each assignment is identifie
 
 GET and POST /api/v1/projects list and create projects. GET and PUT /api/v1/projects/{id} read and replace one. Send name, objective and employee_ids (an empty list is valid). PUT also requires the last observed version. Responses include member names, roles, IDs and current status. New assignments require active employees. Existing disabled or archived members can be retained or removed. Re-enabling a retained member makes them available again.
 
-The API locks the project during edits and selected employees in UUID order during assignment. A stale project version or invalid membership returns 409 and rolls back all changes. Duplicate IDs fail validation with 422. Membership alone grants no execution authority. Future task eligibility must check current membership and active status together.
+The API locks the project during edits and selected employees in UUID order during assignment. A stale project version or invalid membership returns 409 and rolls back all changes. Duplicate IDs fail validation with 422. Membership alone grants no execution authority. Task assignments check current membership and active status together.
+
+## Manual tasks
+
+Migration 0004 adds tasks with independent foreign keys to projects and employees. The membership row may be removed without losing a task. The API calculates eligibility from current membership and employee status when reading tasks. New assignments, draft edits and submission lock the project first and then check the active employee under a row lock. This serializes assignment with team and status changes. Future execution must repeat these checks before starting work.
+
+GET /api/v1/tasks lists tasks newest first and accepts an optional project_id. POST creates a draft by default or a pending task on explicit submission. Supply project_id, employee_id, title, description and acceptance_criteria (1–30 nonblank strings of at most 500 characters each). GET /api/v1/tasks/{id} reads one record. PUT replaces the editable fields on a draft within its original project. Edits and actions require the current version. Stale changes and invalid transitions return 409.
+
+| From | Action | To |
+|---|---|---|
+| Draft | POST /api/v1/tasks/{id}/submit | Pending |
+| Draft or pending | POST /api/v1/tasks/{id}/cancel | Cancelled |
+
+Cancellation remains available if the assignee becomes ineligible. Pending tasks have no execution attempts. Cancelled records are terminal. Creation does not deduplicate repeated requests. Check the list after an ambiguous network failure before resubmitting.
 
 ## Proposed evolution
 

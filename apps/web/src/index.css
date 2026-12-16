@@ -48,7 +48,7 @@ button.employee:hover { border-color: #918af0; }
 [data-state=active] { color: #087252; background: #e3f8ef; }
 .editor { font-size: 14px; overflow-wrap: anywhere; }
 label { font-weight: 550; }
-input, textarea { display: block; margin-top: 7px; width: 100%; padding: 10px 12px; border: 1px solid #cdd2df; border-radius: 8px; font: 400 16px/1.5 'Inter Variable', sans-serif; }
+input, textarea, select { display: block; margin-top: 7px; width: 100%; padding: 10px 12px; border: 1px solid #cdd2df; border-radius: 8px; font: 400 16px/1.5 'Inter Variable', sans-serif; }
 textarea { resize: vertical; }
 :focus-visible { outline: 2px solid #5146dc; outline-offset: 2px; }
 .danger, [role=alert] { color: #af3035; }
@@ -65,3 +65,10 @@ textarea { resize: vertical; }
 .team-choice { display: flex; gap: 12px; align-items: center; border: 1px solid #dce0ea; padding: 14px; border-radius: 10px; cursor: pointer; }
 .team-choice:has(:checked) { border-color: #918af0; background: #f5f4ff; }
 .team-choice input { width: 18px; height: 18px; padding: 0; margin: 0; flex-shrink: 0; accent-color: #5146dc; }
+
+select { min-width: 0; max-width: 100%; background: white; text-overflow: ellipsis; }
+.criteria-label { font-size: 14px; letter-spacing: normal; }
+article .badge { text-transform: capitalize; }
+[data-state=pending] { color: #864704; background: #fff3d9; }
+[data-state=draft] { color: #4237ba; background: #eeedff; }
+@media (max-width: 380px) { header nav { gap: 10px; } header nav a { font-size: 13px; } }

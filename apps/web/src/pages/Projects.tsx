@@ -112,6 +112,7 @@ export default function Projects() {
           </div>
           <p className="whitespace-pre-wrap">{project.objective}</p>
           <div className="mt-5 pt-4 border-t border-slate-200 flex flex-wrap items-center gap-3 text-sm">
+            <Link className="text-indigo-700" to={`/tasks?project=${project.id}`}>View tasks →</Link>
             <span className="inline-flex gap-2 items-center font-medium"><Users size={16} />Team</span>
             {!project.members.length && <p>No employees assigned</p>}
             {project.members.map(member => <span key={member.id} className="rounded-lg bg-slate-100 px-3 py-2">

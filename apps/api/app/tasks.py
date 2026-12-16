@@ -1,0 +1,111 @@
+from datetime import datetime
+from typing import Annotated, Literal
+from uuid import UUID, uuid4
+
+from pydantic import Field, field_validator
+from sqlalchemy import ARRAY, DateTime, ForeignKey, String, func, select
+from sqlalchemy.orm import Mapped, Session, mapped_column
+
+from app.employees import Base, Employee, Input
+from app.projects import Project, assignments
+
+
+class Task(Base):
+    __tablename__ = "tasks"
+
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    project_id: Mapped[UUID] = mapped_column(ForeignKey("projects.id"), index=True)
+    employee_id: Mapped[UUID] = mapped_column(ForeignKey("employees.id"))
+    title: Mapped[str] = mapped_column(String(160))
+    description: Mapped[str] = mapped_column(String(8000))
+    acceptance_criteria: Mapped[list[str]] = mapped_column(ARRAY(String(500)))
+    status: Mapped[str] = mapped_column(String(12), default="draft")
+    version: Mapped[int] = mapped_column(default=1)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=func.now()
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=func.now(), onupdate=func.now()
+    )
+
+
+class TaskFields(Input):
+    employee_id: UUID
+    title: str = Field(min_length=1, max_length=160)
+    description: str = Field(min_length=1, max_length=8000)
+    acceptance_criteria: list[Annotated[str, Field(min_length=1, max_length=500)]] = (
+        Field(min_length=1, max_length=30)
+    )
+
+    @field_validator("acceptance_criteria")
+    @classmethod
+    def single_lines(cls, values: list[str]) -> list[str]:
+        if any(any(char in value for char in "\x00\r\n") for value in values):
+            raise ValueError("Provide one check per line")
+        return values
+
+
+class CreateTask(TaskFields):
+    project_id: UUID
+    status: Literal["draft", "pending"] = "draft"
+
+
+class Revision(Input):
+    version: int = Field(strict=True, ge=1)
+
+
+class EditDraft(TaskFields, Revision):
+    pass
+
+
+class TaskView(TaskFields):
+    id: UUID
+    project_id: UUID
+    project_name: str
+    employee_name: str
+    eligible: bool
+    status: Literal["draft", "pending", "cancelled"]
+    version: int
+    created_at: datetime
+    updated_at: datetime
+
+
+def task_query():
+    # Keep tasks visible even when the original assignment no longer exists.
+    return (
+        select(
+            Task.__table__,
+            Project.name.label("project_name"),
+            Employee.name.label("employee_name"),
+            (
+                (Employee.status == "active") & assignments.c.employee_id.is_not(None)
+            ).label("eligible"),
+        )
+        .join(Project, Project.id == Task.project_id)
+        .join(Employee, Employee.id == Task.employee_id)
+        .outerjoin(
+            assignments,
+            (assignments.c.project_id == Task.project_id)
+            & (assignments.c.employee_id == Task.employee_id),
+        )
+    )
+
+
+def eligible_member(db: Session, project_id: UUID, employee_id: UUID) -> bool:
+    # Match project editing's lock order and check membership after the project lock.
+    project = db.scalar(
+        select(Project.id).where(Project.id == project_id).with_for_update()
+    )
+    if project is None:
+        return False
+    query = (
+        select(Employee.id)
+        .join(assignments)
+        .where(
+            assignments.c.project_id == project_id,
+            Employee.id == employee_id,
+            Employee.status == "active",
+        )
+        .with_for_update(of=Employee)
+    )
+    return db.scalar(query) is not None
