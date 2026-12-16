@@ -1,42 +1,16 @@
-import secrets
-from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from fastapi import APIRouter, Depends, HTTPException, Response
 from sqlalchemy import select
-from sqlalchemy.orm import Session
 
-from app.database import engine
+from app.api.dependencies import DB, csrf_token, require_local_write
 from app.employees import CreateEmployee, EditEmployee, Employee, EmployeeView
-
-# Local, single-process CSRF protection. Never a substitute for remote authentication.
-csrf_token = secrets.token_urlsafe(32)
-
-
-def require_local_write(request: Request):
-    if request.method == "GET":
-        return
-    origin = request.headers.get("origin")
-    token = request.headers.get("x-aisc-csrf", "")
-    if origin != "http://127.0.0.1:5173" or not secrets.compare_digest(
-        token.encode(), csrf_token.encode()
-    ):
-        raise HTTPException(403, "Refresh the local dashboard before saving.")
-
 
 router = APIRouter(
     prefix="/api/v1/employees",
     tags=["Employees"],
     dependencies=[Depends(require_local_write)],
 )
-
-
-def get_session():
-    with Session(engine, expire_on_commit=False) as session:
-        yield session
-
-
-DB = Annotated[Session, Depends(get_session)]
 
 
 @router.get("")

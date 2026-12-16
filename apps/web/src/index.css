@@ -61,3 +61,7 @@ textarea { resize: vertical; }
   button.employee { gap: 8px; padding: 12px; }
   .editor { padding: 16px; }
 }
+
+.team-choice { display: flex; gap: 12px; align-items: center; border: 1px solid #dce0ea; padding: 14px; border-radius: 10px; cursor: pointer; }
+.team-choice:has(:checked) { border-color: #918af0; background: #f5f4ff; }
+.team-choice input { width: 18px; height: 18px; padding: 0; margin: 0; flex-shrink: 0; accent-color: #5146dc; }

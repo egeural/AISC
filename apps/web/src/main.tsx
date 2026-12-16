@@ -6,6 +6,7 @@ import '@fontsource-variable/inter'
 import './index.css'
 import { Layers3, ArrowUpRight } from 'lucide-react'
 import Employees from './pages/Employees'
+import Projects from "./pages/Projects"
 import Dashboard from './pages/Dashboard'
 
 const client = new QueryClient()
@@ -21,6 +22,7 @@ createRoot(document.getElementById('root')!).render(
             <nav className="flex gap-4">
               <NavLink to="/">Overview</NavLink>
               <NavLink to="/employees">Employees</NavLink>
+              <NavLink to="/projects">Projects</NavLink>
             </nav>
           </div>
           <a href="http://127.0.0.1:8000/docs" target="_blank" rel="noreferrer">
@@ -30,6 +32,7 @@ createRoot(document.getElementById('root')!).render(
         <Routes>
           <Route path="/" element={<Dashboard />} />
           <Route path="/employees" element={<Employees />} />
+          <Route path="/projects" element={<Projects />} />
         </Routes>
       </BrowserRouter>
     </QueryClientProvider>

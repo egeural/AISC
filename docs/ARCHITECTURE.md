@@ -19,6 +19,14 @@ PATCH requires the version observed by the caller and either changed text fields
 
 The directory loads all profiles for this small personal workspace. The UI filters archived records locally. Before scaling, add pagination and load large instructions on demand. The version counter prevents stale updates but does not store prior configurations. Future execution attempts must retain independent snapshots.
 
+## Projects and membership
+
+Migration 0003 adds projects and project_employees. Each assignment is identified by its project and employee UUIDs together. Both reference existing records. Each pair has an assignment timestamp. Removing an assignment leaves the employee and other teams intact.
+
+GET and POST /api/v1/projects list and create projects. GET and PUT /api/v1/projects/{id} read and replace one. Send name, objective and employee_ids (an empty list is valid). PUT also requires the last observed version. Responses include member names, roles, IDs and current status. New assignments require active employees. Existing disabled or archived members can be retained or removed. Re-enabling a retained member makes them available again.
+
+The API locks the project during edits and selected employees in UUID order during assignment. A stale project version or invalid membership returns 409 and rolls back all changes. Duplicate IDs fail validation with 422. Membership alone grants no execution authority. Future task eligibility must check current membership and active status together.
+
 ## Proposed evolution
 
 Keep the API and future worker in one Python package. Use transactions to claim queued work, retain individual attempts and stream persisted events. Start with deterministic fake execution. Isolate workspaces before adding a real provider. Reevaluate distributed queues and workflow frameworks when concurrent work warrants them.

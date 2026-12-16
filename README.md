@@ -1,6 +1,12 @@
 # AISC
 
-AI Software Company is a personal development platform in progress. Milestone 2 adds persistent employee profiles to the local dashboard. Profiles are configuration only. Project assignment, tasks and AI execution are future work.
+AI Software Company is a personal development platform in progress. Milestone 3 supports employee profiles and project teams. Tasks and AI execution are future work.
+
+## Project walkthrough
+
+Open [Projects](http://127.0.0.1:5173/projects), choose **New project**, name it Sandbox and describe the objective. Select active employees or leave the team empty. Choose **Create project**. Use **Edit** to change the objective or add and remove team members. Removing someone from a team leaves their employee profile and other assignments intact.
+
+Disabled and archived members remain visible as unavailable. Only active employees can join. Project records do not create workspaces or grant repository access. Keep secrets out of objectives.
 
 ## Employee walkthrough
 
@@ -8,7 +14,7 @@ After starting both servers, open [Employees](http://127.0.0.1:5173/employees) u
 
 **Disable** and **Enable** are reversible. Save edits before changing status. **Archive** requires confirmation and permanently locks the record. Open **Archived** to inspect it. A version conflict leaves the draft visible. Copy any changes you need before refreshing.
 
-For an existing Milestone 1 checkout, use the restart instructions below to apply migration 0002 and restart both servers. No new dependencies are needed.
+For an existing checkout, use the restart instructions below to apply migrations through 0003 and restart both servers. No new dependencies are needed.
 
 ## Local setup
 
@@ -56,7 +62,7 @@ Stop both foreground servers with Ctrl+C. Run `docker compose stop db` from the 
 
 ## Verify
 
-With PostgreSQL running and migrations applied, use the following commands from the root. Employee integration tests use real PostgreSQL inside transactions that roll back after each test.
+With PostgreSQL running and migrations applied, use the following commands from the root. Employee and project integration tests use real PostgreSQL inside transactions that roll back after each test.
 
 ```sh
 (cd apps/api && .venv/bin/ruff check . && .venv/bin/ruff format --check . && .venv/bin/pytest -q)
