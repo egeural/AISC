@@ -32,12 +32,12 @@ it('queues with a version and hides the action during an active run', async () =
     .mockImplementation(() => Promise.resolve(Response.json([run])))
   mount(request)
   await screen.findByRole('button', {name: 'Run simulation'})
-  await vi.waitFor(() => expect((screen.getByRole('button') as HTMLButtonElement).disabled).toBe(false))
-  fireEvent.click(screen.getByRole('button'))
+  await vi.waitFor(() => expect((screen.getByRole('button', {name: 'Run simulation'}) as HTMLButtonElement).matches(':disabled')).toBe(false))
+  fireEvent.click(screen.getByRole('button', {name: 'Run simulation'}))
   await screen.findByText('Queued locally')
   expect(screen.queryByRole('button')).toBeNull()
   expect(request.mock.calls[1][1]).toMatchObject({
-    method: 'POST', headers: { 'X-AISC-CSRF': 'test' }, body: '{"version":4}',
+    method: 'POST', headers: { 'X-AISC-CSRF': 'test' }, body: '{"version":4,"runtime":"fake-v1"}',
   })
 })
 
@@ -47,4 +47,23 @@ it('shows past attempts and allows a deliberate rerun', async () => {
   await screen.findByText('Run again')
   screen.getByText(/Attempt 1 · succeeded/)
   expect(screen.getAllByText('Queued locally')).toHaveLength(2)
+})
+
+it('requests the fixed Docker runtime and displays artifact text without executing markup', async () => {
+  const file = {id: 'output', filename: 'WorkoutSummary.tsx', sha256: 'abc', size_bytes: 33}
+  const done = { ...run, runtime: 'fixture-v1', status: 'succeeded', artifact: file }
+  const source = '<img src=x onerror="alert(1)">'
+  const request = vi.fn().mockResolvedValueOnce(Response.json([]))
+    .mockResolvedValueOnce(Response.json(done))
+    .mockImplementation((url: string) => Promise.resolve(
+      url.endsWith('/content') ? new Response(source) : Response.json([done])))
+  mount(request)
+  const button = screen.getByText('Run isolated fixture')
+  await vi.waitFor(() => expect(button.matches(':disabled')).toBe(false))
+  fireEvent.click(button)
+  fireEvent.click(await screen.findByText('View source'))
+  expect((await screen.findByLabelText('WorkoutSummary.tsx')).textContent).toBe(source)
+  expect(document.querySelector('img')).toBeNull()
+  expect(JSON.parse(request.mock.calls[1][1].body)).toEqual({version: 4, runtime: 'fixture-v1'})
+  expect(request.mock.calls.at(-1)?.[0]).toBe('/api/v1/artifacts/output/content')
 })

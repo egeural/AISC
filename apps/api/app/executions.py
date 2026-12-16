@@ -8,6 +8,7 @@ from sqlalchemy import (
     ForeignKey,
     Index,
     String,
+    Text,
     UniqueConstraint,
     func,
     select,
@@ -34,6 +35,27 @@ class Event(Base):
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=func.now()
     )
+
+
+class Artifact(Base):
+    __tablename__ = "artifacts"
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    execution_id: Mapped[UUID] = mapped_column(ForeignKey("executions.id"), unique=True)
+    filename: Mapped[str] = mapped_column(String(128))
+    size_bytes: Mapped[int]
+    sha256: Mapped[str] = mapped_column(String(64))
+    content: Mapped[str] = mapped_column(Text, deferred=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=func.now()
+    )
+
+
+class ArtifactView(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: UUID
+    filename: str
+    size_bytes: int
+    sha256: str
 
 
 class Execution(Base):
@@ -71,6 +93,8 @@ class Execution(Base):
     )
     events: Mapped[list[Event]] = relationship(order_by=Event.sequence, lazy="selectin")
 
+    artifact: Mapped[Artifact | None] = relationship(lazy="selectin")
+
     def record(self, kind: str, message: str):
         self.events.append(
             Event(sequence=len(self.events) + 1, kind=kind, message=message)
@@ -103,6 +127,7 @@ class ExecutionView(BaseModel):
     employee_name: str
     employee_version: int
     runtime: str
+    artifact: ArtifactView | None
 
     @classmethod
     def from_run(cls, run: Execution):
@@ -119,6 +144,7 @@ class ExecutionView(BaseModel):
                     "started_at",
                     "finished_at",
                     "events",
+                    "artifact",
                 )
             },
             employee_name=employee["name"],
@@ -131,17 +157,21 @@ class Conflict(Exception):
     pass
 
 
-def enqueue(db: Session, task: Task, version: int) -> Execution:
+def enqueue(
+    db: Session, task: Task, version: int, runtime: str = "fake-v1"
+) -> Execution:
     # Caller holds the task lock. Replays return the original, even after completion.
     attempts = select(Execution).where(Execution.task_id == task.id)
     replay = db.scalar(attempts.where(Execution.request_version == version))
     if replay:
+        if replay.snapshot["runtime"] != runtime:
+            raise Conflict("That task version already requested a different runtime.")
         return replay
     if task.status != "pending" or version != task.version:
         raise Conflict("Refresh and select a pending task.")
     last = db.scalar(attempts.order_by(Execution.attempt.desc()).limit(1))
     if last and last.status in ACTIVE:
-        raise Conflict("A simulation is already active.")
+        raise Conflict("An execution is already active.")
     if not eligible_member(db, task.project_id, task.employee_id):
         raise Conflict("The assignee is no longer eligible.")
     employee = db.get(Employee, task.employee_id)
@@ -151,7 +181,7 @@ def enqueue(db: Session, task: Task, version: int) -> Execution:
         attempt=last.attempt + 1 if last else 1,
         status="queued",
         snapshot={
-            "runtime": "fake-v1",
+            "runtime": runtime,
             "employee": EmployeeView.model_validate(employee).model_dump(mode="json"),
             "task": {
                 "title": task.title,
@@ -162,7 +192,7 @@ def enqueue(db: Session, task: Task, version: int) -> Execution:
         },
     )
     task.version += 1
-    run.record("execution.queued", "Simulation queued for the local worker.")
+    run.record("execution.queued", "Execution queued for the local worker.")
     db.add(run)
     db.flush()
     return run
@@ -175,4 +205,6 @@ def cancel_active(db: Session, task_id: UUID):
         .with_for_update()
     )
     if active:
-        active.finish("cancelled", "Simulation stopped because the task was cancelled.")
+        active.finish(
+            "cancelled", "Task cancelled. Any unfinished output will be discarded."
+        )

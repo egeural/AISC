@@ -1,0 +1,30 @@
+type __COMPONENT__Props = {
+  distanceKm: number
+  durationSeconds: number
+}
+
+function clock(seconds: number) {
+  const rounded = Math.round(seconds)
+  return `${Math.floor(rounded / 60)}:${String(rounded % 60).padStart(2, '0')}`
+}
+
+export function __COMPONENT__({ distanceKm, durationSeconds }: __COMPONENT__Props) {
+  if (!Number.isFinite(distanceKm) || distanceKm <= 0 ||
+      !Number.isFinite(durationSeconds) || durationSeconds <= 0) {
+    return <p>Enter a valid distance and duration.</p>
+  }
+
+  return (
+    <section aria-label="Workout summary">
+      <h2>Running workout</h2>
+      <dl>
+        <dt>Distance</dt>
+        <dd>{distanceKm.toFixed(2)} km</dd>
+        <dt>Duration</dt>
+        <dd>{clock(durationSeconds)} min</dd>
+        <dt>Average pace</dt>
+        <dd>{clock(durationSeconds / distanceKm)} min/km</dd>
+      </dl>
+    </section>
+  )
+}

@@ -1,6 +1,18 @@
 # AISC
 
-AI Software Company is a personal development platform in progress. Milestone 5 supports employee profiles, project teams, manual tasks and a local simulation worker.
+AI Software Company is a personal development platform in progress. Milestone 6 adds disposable Docker fixture runs and a source viewer to the local task dashboard.
+
+## Isolated execution
+
+Start Docker Desktop and fetch the approved image once. The worker refuses to pull images during a task.
+
+```sh
+docker pull alpine@sha256:49340b346798875b5592e5d420241f2f9cfba5f47e62ebb1446a1b34734e898f
+```
+
+After running migrations and starting the API, worker and web server below, open [Tasks](http://127.0.0.1:5173/tasks). Choose **Run isolated fixture** on a pending task assigned to an active team member. Open **View source** after success. Each run produces the same WorkoutSummary.tsx sample regardless of the prompt. The source, byte count and SHA-256 remain in PostgreSQL after the container exits. Previous attempts are expandable. The task stays pending because the fixture does not implement or test your objective.
+
+Use a trusted local Docker context. Stop older workers before upgrading and restart both API and worker after migration. If a fixture fails, check Docker Desktop and the pinned image before requesting a new attempt.
 
 ## First simulation
 
@@ -28,7 +40,7 @@ After starting both servers, open [Employees](http://127.0.0.1:5173/employees) u
 
 **Disable** and **Enable** are reversible. Save edits before changing status. **Archive** requires confirmation and permanently locks the record. Open **Archived** to inspect it. A version conflict leaves the draft visible. Copy any changes you need before refreshing.
 
-For an existing checkout, use the restart instructions below to apply migrations through 0005 and restart both servers. No new dependencies are needed.
+For an existing checkout, use the restart instructions below to apply migrations through 0006 and restart both servers. No new dependencies are needed.
 
 ## Local setup
 
@@ -70,7 +82,7 @@ cd apps/web
 npm run dev
 ```
 
-In terminal three, from the root, start the simulation worker after migrations finish.
+In terminal three, from the root, start the execution worker after migrations finish.
 
 ```sh
 cd apps/api
@@ -88,6 +100,12 @@ With PostgreSQL running and migrations applied, use the following commands from 
 ```sh
 (cd apps/api && .venv/bin/ruff check . && .venv/bin/ruff format --check . && .venv/bin/pytest -q)
 (cd apps/web && npm test && npm run typecheck && npm run build)
+```
+
+To include the live container inspection and cleanup test, pull the pinned image and run the following from the root. Normal pytest runs skip this Docker-specific test.
+
+```sh
+(cd apps/api && AISC_TEST_DOCKER=1 .venv/bin/pytest -q)
 ```
 
 For a manual outage check, stop only the AISC database. Refresh the dashboard. The API should stay connected and PostgreSQL should show Unavailable. Restart with `docker compose up -d --wait db` and refresh. If the API itself is down, database status should be Unknown.

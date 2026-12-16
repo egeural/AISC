@@ -12,7 +12,7 @@ tasks = "/api/v1/tasks"
 async def pending(client, assignment, connection, monkeypatch):
     monkeypatch.setattr("app.worker.SCHEDULER_LOCK", -12345)
     # Shadow only the queue so a test can never claim a user's queued work.
-    for table in ["executions", "execution_events"]:
+    for table in ["executions", "execution_events", "artifacts"]:
         connection.execute(
             text(
                 f"CREATE TEMP TABLE {table} (LIKE public.{table} INCLUDING ALL)"
@@ -97,3 +97,57 @@ async def test_policy(client, pending, assignment, connection):
     )
     assert step(connection)[1] == "execution.failed"
     assert (await client.post(path, json={"version": 2})).status_code == 409
+
+
+async def test_fixture_content(client, pending, connection):
+    from app.worker import complete
+
+    path = pending + "/executions"
+    data = {"version": 1, "runtime": "fixture-v1"}
+    assert (await client.post(path, json={**data, "image": "bad"})).status_code == 422
+    assert (
+        await client.post(path, json={**data, "runtime": "unknown"})
+    ).status_code == 422
+    first = (await client.post(path, json=data)).json()
+    assert first["runtime"] == "fixture-v1"
+    assert (await client.post(path, json={"version": 1})).status_code == 409
+    execution_id, kind = step(connection)
+    assert kind == "fixture.claimed"
+    with (
+        Session(connection, join_transaction_mode="create_savepoint") as db,
+        db.begin(),
+    ):
+        complete(db, execution_id, b"<script>untrusted</script>", None)
+    run = (await client.get(path)).json()[0]
+    assert run["status"] == "succeeded"
+    assert "content" not in run["artifact"]
+    content = await client.get(
+        "/api/v1/artifacts/" + run["artifact"]["id"] + "/content"
+    )
+    assert content.headers["content-type"].startswith("text/plain")
+    assert content.headers["x-content-type-options"] == "nosniff"
+    assert content.text == "<script>untrusted</script>"
+
+
+@pytest.mark.parametrize("scenario", ["cancel", "failure", "expired"])
+async def test_no_artifact_on_failure(client, pending, connection, scenario):
+    from app.worker import complete
+
+    path = pending + "/executions"
+    await client.post(path, json={"version": 1, "runtime": "fixture-v1"})
+    execution_id, _ = step(connection)
+    if scenario == "cancel":
+        await client.post(pending + "/cancel", json={"version": 2})
+    if scenario == "expired":
+        assert step(connection)[1] == "execution.failed"
+    with (
+        Session(connection, join_transaction_mode="create_savepoint") as db,
+        db.begin(),
+    ):
+        if scenario == "failure":
+            complete(db, execution_id, None, "Fixture failed.")
+        else:
+            complete(db, execution_id, b"discarded", None)
+    run = (await client.get(path)).json()[0]
+    assert run["artifact"] is None
+    assert run["status"] == ("cancelled" if scenario == "cancel" else "failed")

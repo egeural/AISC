@@ -123,7 +123,7 @@ export default function Tasks() {
       {!editing && <button className="primary" disabled={!tasks.data || !options.length || failed || busy}
         onClick={() => { save.reset(); ask(''); edit('new') }}><Plus size={17} />New task</button>}
     </div>
-    <p className="mb-5">Simulations show the workflow without running code or AI. Tasks stay pending.</p>
+    <p className="mb-5">The isolated fixture creates a sample WorkoutSummary.tsx in Docker. Both modes leave tasks pending and use no AI.</p>
     {failed && <div role="alert">Unable to refresh tasks or projects.{' '}
       <button onClick={() => { void tasks.refetch(); void projects.refetch() }}>Retry</button></div>}
     {(projects.isPending || tasks.isPending) && <p>Loading tasks…</p>}
@@ -131,7 +131,7 @@ export default function Tasks() {
     {editing ? <Editor projects={options} initialProject={filter} busy={busy}
       draft={editing === 'new' ? undefined : editing} save={save.mutate}
       close={() => { save.reset(); edit(null) }} />
-      : rows && projects.data && <section className="grid gap-4">
+      : rows && projects.data && <section className="grid grid-cols-1 gap-4">
         <label className="max-w-sm text-sm">Filter by project
           <select value={filter} onChange={e => setParams(e.target.value ? { project: e.target.value } : {})}>
             <option value="">All projects</option>
