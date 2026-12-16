@@ -1,0 +1,178 @@
+from datetime import datetime
+from typing import Literal
+from uuid import UUID, uuid4
+
+from pydantic import BaseModel, ConfigDict
+from sqlalchemy import (
+    DateTime,
+    ForeignKey,
+    Index,
+    String,
+    UniqueConstraint,
+    func,
+    select,
+    text,
+)
+from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.orm import Mapped, Session, mapped_column, relationship
+
+from app.employees import Base, Employee, EmployeeView
+from app.tasks import Task, eligible_member
+
+ACTIVE = ("queued", "running")
+
+
+class Event(Base):
+    __tablename__ = "execution_events"
+
+    execution_id: Mapped[UUID] = mapped_column(
+        ForeignKey("executions.id"), primary_key=True
+    )
+    sequence: Mapped[int] = mapped_column(primary_key=True)
+    kind: Mapped[str] = mapped_column(String(48))
+    message: Mapped[str] = mapped_column(String(240))
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=func.now()
+    )
+
+
+class Execution(Base):
+    __tablename__ = "executions"
+    __table_args__ = (
+        UniqueConstraint("task_id", "request_version"),
+        UniqueConstraint("task_id", "attempt"),
+        Index(
+            "one_active_per_task",
+            "task_id",
+            unique=True,
+            postgresql_where=text("status IN ('queued','running')"),
+        ),
+        Index(
+            "one_simulation_running",
+            "status",
+            unique=True,
+            postgresql_where=text("status = 'running'"),
+        ),
+    )
+
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    task_id: Mapped[UUID] = mapped_column(ForeignKey("tasks.id"))
+    request_version: Mapped[int]
+    attempt: Mapped[int]
+    snapshot: Mapped[dict] = mapped_column(JSONB)
+    status: Mapped[str] = mapped_column(String(16))
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=func.now()
+    )
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    next_step_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=func.now()
+    )
+    events: Mapped[list[Event]] = relationship(order_by=Event.sequence, lazy="selectin")
+
+    def record(self, kind: str, message: str):
+        self.events.append(
+            Event(sequence=len(self.events) + 1, kind=kind, message=message)
+        )
+
+    def finish(self, status: str, message: str):
+        self.status = status
+        self.finished_at = func.now()
+        self.record("execution." + status, message)
+
+
+class EventView(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    sequence: int
+    kind: str
+    message: str
+    created_at: datetime
+
+
+class ExecutionView(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: UUID
+    task_id: UUID
+    attempt: int
+    status: Literal["queued", "running", "succeeded", "failed", "cancelled"]
+    created_at: datetime
+    started_at: datetime | None
+    finished_at: datetime | None
+    events: list[EventView]
+    employee_name: str
+    employee_version: int
+    runtime: str
+
+    @classmethod
+    def from_run(cls, run: Execution):
+        employee = run.snapshot["employee"]
+        return cls(
+            **{
+                key: getattr(run, key)
+                for key in (
+                    "id",
+                    "task_id",
+                    "attempt",
+                    "status",
+                    "created_at",
+                    "started_at",
+                    "finished_at",
+                    "events",
+                )
+            },
+            employee_name=employee["name"],
+            employee_version=employee["version"],
+            runtime=run.snapshot["runtime"],
+        )
+
+
+class Conflict(Exception):
+    pass
+
+
+def enqueue(db: Session, task: Task, version: int) -> Execution:
+    # Caller holds the task lock. Replays return the original, even after completion.
+    attempts = select(Execution).where(Execution.task_id == task.id)
+    replay = db.scalar(attempts.where(Execution.request_version == version))
+    if replay:
+        return replay
+    if task.status != "pending" or version != task.version:
+        raise Conflict("Refresh and select a pending task.")
+    last = db.scalar(attempts.order_by(Execution.attempt.desc()).limit(1))
+    if last and last.status in ACTIVE:
+        raise Conflict("A simulation is already active.")
+    if not eligible_member(db, task.project_id, task.employee_id):
+        raise Conflict("The assignee is no longer eligible.")
+    employee = db.get(Employee, task.employee_id)
+    run = Execution(
+        task_id=task.id,
+        request_version=version,
+        attempt=last.attempt + 1 if last else 1,
+        status="queued",
+        snapshot={
+            "runtime": "fake-v1",
+            "employee": EmployeeView.model_validate(employee).model_dump(mode="json"),
+            "task": {
+                "title": task.title,
+                "description": task.description,
+                "project_id": str(task.project_id),
+                "acceptance_criteria": task.acceptance_criteria,
+            },
+        },
+    )
+    task.version += 1
+    run.record("execution.queued", "Simulation queued for the local worker.")
+    db.add(run)
+    db.flush()
+    return run
+
+
+def cancel_active(db: Session, task_id: UUID):
+    active = db.scalar(
+        select(Execution)
+        .where(Execution.task_id == task_id, Execution.status.in_(ACTIVE))
+        .with_for_update()
+    )
+    if active:
+        active.finish("cancelled", "Simulation stopped because the task was cancelled.")

@@ -8,30 +8,6 @@ projects = "/api/v1/projects"
 employees = "/api/v1/employees"
 
 
-@pytest.fixture
-async def assignment(client):
-    employee = await client.post(
-        employees,
-        json={"name": "Alex", "role": "Frontend", "instructions": "Build UI."},
-    )
-    employee_id = employee.json()["id"]
-    project = await client.post(
-        projects,
-        json={
-            "name": "Sandbox",
-            "objective": "Running log",
-            "employee_ids": [employee_id],
-        },
-    )
-    return {
-        "project_id": project.json()["id"],
-        "employee_id": employee_id,
-        "title": " Workout summary ",
-        "description": "Display the latest run.",
-        "acceptance_criteria": [" Show distance ", "Show time"],
-    }
-
-
 async def test_lifecycle(client, assignment):
     result = await client.post(tasks, json=assignment)
     assert result.status_code == 201

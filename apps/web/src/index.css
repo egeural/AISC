@@ -72,3 +72,7 @@ article .badge { text-transform: capitalize; }
 [data-state=pending] { color: #864704; background: #fff3d9; }
 [data-state=draft] { color: #4237ba; background: #eeedff; }
 @media (max-width: 380px) { header nav { gap: 10px; } header nav a { font-size: 13px; } }
+.simulation-title { font-size: 16px; margin: 0; }
+[data-state=running], [data-state=queued] { color: #4237ba; background: #eeedff; }
+[data-state=succeeded] { color: #087252; background: #e3f8ef; }
+[data-state=failed] { color: #af3035; background: #ffeded; }

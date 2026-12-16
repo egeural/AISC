@@ -4,6 +4,7 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, HTTPException, Response
 
 from app.api.dependencies import DB, csrf_token, require_local_write
+from app.executions import cancel_active
 from app.tasks import (
     CreateTask,
     EditDraft,
@@ -85,4 +86,6 @@ def transition(
         if action not in allowed.get(task.status, set()):
             raise HTTPException(409, "This task cannot make that transition.")
         task.status = "pending" if action == "submit" else "cancelled"
+        if task.status == "cancelled":
+            cancel_active(db, task.id)
         return save(db, task)

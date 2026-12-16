@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from 'react'
 import { Link, useSearchParams } from 'react-router'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import Simulation from './Simulation'
 import { ListChecks, Plus } from 'lucide-react'
 import { listProjects, type Project } from '../services/projects'
 import { changeTask, listTasks, type Task, type TaskChange } from '../services/tasks'
@@ -95,6 +96,9 @@ export default function Tasks() {
       client.setQueryData<Awaited<ReturnType<typeof listTasks>>>(['tasks'], old =>
         old && { ...old, tasks: change.action === 'create' ? [saved, ...old.tasks]
           : old.tasks.map(row => row.id === saved.id ? saved : row) })
+      if (change.action === 'cancel') {
+        void client.invalidateQueries({ queryKey: ['executions', saved.id] })
+      }
       if (filter && saved.project_id !== filter) setParams({ project: saved.project_id })
       edit(null)
       ask('')
@@ -119,7 +123,7 @@ export default function Tasks() {
       {!editing && <button className="primary" disabled={!tasks.data || !options.length || failed || busy}
         onClick={() => { save.reset(); ask(''); edit('new') }}><Plus size={17} />New task</button>}
     </div>
-    <p className="mb-5">Submitted tasks stay pending. Execution is not enabled.</p>
+    <p className="mb-5">Simulations show the workflow without running code or AI. Tasks stay pending.</p>
     {failed && <div role="alert">Unable to refresh tasks or projects.{' '}
       <button onClick={() => { void tasks.refetch(); void projects.refetch() }}>Retry</button></div>}
     {(projects.isPending || tasks.isPending) && <p>Loading tasks…</p>}
@@ -165,6 +169,7 @@ export default function Tasks() {
               <button className="danger" onClick={() => ask(task.id)}>Cancel task</button>
             </>}
           </fieldset>}
+          {task.status !== 'draft' && <Simulation task={task} token={tasks.data!.token} />}
         </article>)}
       </section>}
   </main>
