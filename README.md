@@ -1,6 +1,19 @@
 # AISC
 
-AI Software Company is a personal development platform in progress. Milestone 6 adds disposable Docker fixture runs and a source viewer to the local task dashboard.
+AI Software Company is a personal development platform in progress. Milestone 7 adds execution controls and recovery for local simulations and Docker fixtures.
+
+## Execution controls
+
+On [Tasks](http://127.0.0.1:5173/tasks), check the worker heartbeat before starting work.
+
+- **Stop attempt** stops one queued or running execution and leaves its task pending.
+- **Cancel task** permanently cancels the assignment and requests termination of its active attempt.
+- **Emergency stop** immediately blocks new requests across every project, cancels queued attempts and requests termination of running work. The switch persists across restarts. **Resume queue** permits new requests after cleanup. Stopped attempts stay in history.
+- A fixture stays **stopping** until the worker confirms the container is gone. If cleanup stalls, restore the original Docker Desktop context and PostgreSQL, then restart the worker. Check the latest event before resuming. A stopped worker cannot remove containers.
+- Runs have 30 seconds from claim. A lost fixture heartbeat expires after 10 seconds. Once a worker is available, it reconciles the old container and records the outcome. A simulation can resume from its checkpoint within its deadline.
+- Review the failure reason before retrying. An eligible failure allows up to two manual retries per task and runtime, each recorded separately. No automatic retry launches. An invalid fixture requires review.
+
+Before upgrading an older checkout, let active work finish and stop the old API and workers. Apply migrations through 0007 before restarting all services. Use a single trusted local Docker context throughout.
 
 ## Isolated execution
 
@@ -40,7 +53,7 @@ After starting both servers, open [Employees](http://127.0.0.1:5173/employees) u
 
 **Disable** and **Enable** are reversible. Save edits before changing status. **Archive** requires confirmation and permanently locks the record. Open **Archived** to inspect it. A version conflict leaves the draft visible. Copy any changes you need before refreshing.
 
-For an existing checkout, use the restart instructions below to apply migrations through 0006 and restart both servers. No new dependencies are needed.
+For an existing checkout, use the restart instructions below to apply migrations through 0007 and restart both servers. No new dependencies are needed.
 
 ## Local setup
 
@@ -102,7 +115,7 @@ With PostgreSQL running and migrations applied, use the following commands from 
 (cd apps/web && npm test && npm run typecheck && npm run build)
 ```
 
-To include the live container inspection and cleanup test, pull the pinned image and run the following from the root. Normal pytest runs skip this Docker-specific test.
+To include the live container inspection and cleanup test, pull the pinned image and run the following from the root. Normal pytest runs skip the two live Docker tests.
 
 ```sh
 (cd apps/api && AISC_TEST_DOCKER=1 .venv/bin/pytest -q)
