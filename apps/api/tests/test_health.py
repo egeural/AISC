@@ -31,7 +31,7 @@ async def test_outage_does_not_break_liveness_or_leak_details(client):
 
 def test_postgres_migration_and_role():
     with engine.connect() as conn:
-        assert conn.scalar(text("SELECT version_num FROM alembic_version")) == "0001"
+        assert conn.scalar(text("SELECT version_num FROM alembic_version")) == "0002"
         assert conn.scalar(text("SHOW is_superuser")) == "off"
 
 
@@ -46,6 +46,6 @@ async def test_readiness(client):
 async def test_docs_and_host_restriction(client):
     assert (await client.get("/docs")).status_code == 200
     paths = (await client.get("/openapi.json")).json()["paths"]
-    assert set(paths) == {"/health", "/ready"}
+    assert {"/health", "/ready", "/api/v1/employees"} <= set(paths)
     response = await client.get("/health", headers={"host": "outside.test"})
     assert response.status_code == 400

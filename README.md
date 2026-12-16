@@ -1,6 +1,14 @@
 # AISC
 
-AI Software Company is a personal development platform in progress. Milestone 1 is a local system dashboard backed by FastAPI and PostgreSQL. It has no employee, task or AI execution functionality yet.
+AI Software Company is a personal development platform in progress. Milestone 2 adds persistent employee profiles to the local dashboard. Profiles are configuration only. Project assignment, tasks and AI execution are future work.
+
+## Employee walkthrough
+
+After starting both servers, open [Employees](http://127.0.0.1:5173/employees) using the exact loopback address shown. Choose **New employee**. Enter Alex, Frontend Engineer, an optional personality and required system instructions. Save and reopen the row to edit. Never include credentials in profile text.
+
+**Disable** and **Enable** are reversible. Save edits before changing status. **Archive** requires confirmation and permanently locks the record. Open **Archived** to inspect it. A version conflict leaves the draft visible. Copy any changes you need before refreshing.
+
+For an existing Milestone 1 checkout, use the restart instructions below to apply migration 0002 and restart both servers. No new dependencies are needed.
 
 ## Local setup
 
@@ -48,7 +56,7 @@ Stop both foreground servers with Ctrl+C. Run `docker compose stop db` from the 
 
 ## Verify
 
-With PostgreSQL running and migrations applied, use the following commands from the root. Integration tests read the local database and do not reset it.
+With PostgreSQL running and migrations applied, use the following commands from the root. Employee integration tests use real PostgreSQL inside transactions that roll back after each test.
 
 ```sh
 (cd apps/api && .venv/bin/ruff check . && .venv/bin/ruff format --check . && .venv/bin/pytest -q)

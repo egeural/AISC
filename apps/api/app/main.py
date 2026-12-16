@@ -1,8 +1,10 @@
 from fastapi import FastAPI
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
+from app.api.employees import router as employees
 from app.api.health import router
 
 app = FastAPI(title="AISC", version="0.1.0")
 app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost"])
 app.include_router(router)
+app.include_router(employees)

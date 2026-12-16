@@ -1,6 +1,6 @@
 # Local architecture
 
-The React dashboard uses React Router for the overview route and TanStack Query for one cached pair of independent checks. Vite forwards only the two check paths to FastAPI. This avoids broad cross-origin permissions. The browser contacts no database directly.
+The React dashboard uses React Router for the overview route and TanStack Query for one cached pair of independent checks. Vite forwards the two check paths and /api/v1/ to FastAPI. This avoids broad cross-origin permissions. The browser contacts no database directly.
 
 | Probe | Evidence | Failure |
 |---|---|---|
@@ -9,7 +9,15 @@ The React dashboard uses React Router for the overview route and TanStack Query 
 
 A missing or malformed readiness response leaves the database state unknown. A successful check establishes query connectivity only. Migration correctness is tested separately. Synchronous FastAPI routes run blocking database operations in the thread pool. Pool checkout, connection and query timeouts bound ordinary failures. The browser abandons a slow probe after five seconds.
 
-Compose persists PostgreSQL 17 data in pgdata. On first initialization init-db.sql creates a dedicated login with permission to create schema objects. Alembic revision 0001 establishes migration history. There are no application tables yet.
+Compose persists PostgreSQL 17 data in pgdata. On first initialization init-db.sql creates a dedicated login with permission to create schema objects. Alembic revision 0001 establishes migration history. Revision 0002 adds employees with UUIDs, profile text, lifecycle status, a version counter and timezone-aware timestamps.
+
+## Employee profiles
+
+GET and POST /api/v1/employees list and create profiles. GET and PATCH /api/v1/employees/{id} read and update one. New records start active at version 1. Duplicate names are allowed. Identity is the UUID.
+
+PATCH requires the version observed by the caller and either changed text fields or a status. Inside one transaction the API locks the row, verifies the version and transition, and increments the version. Conflicts return 409. Active and disabled can transition to each other or archived. Archived records remain visible and immutable. There is no deletion endpoint.
+
+The directory loads all profiles for this small personal workspace. The UI filters archived records locally. Before scaling, add pagination and load large instructions on demand. The version counter prevents stale updates but does not store prior configurations. Future execution attempts must retain independent snapshots.
 
 ## Proposed evolution
 

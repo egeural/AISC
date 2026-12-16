@@ -38,3 +38,26 @@ dd { margin-top: 4px; font-weight: 550; }
   .banner { padding: 24px; }
   dl div { display: flex; align-items: baseline; justify-content: space-between; }
 }
+
+nav a.active { color: #5146dc; }
+button.primary { background: #5146dc; color: white; border-color: transparent; }
+button.primary:hover { background: #4136bd; }
+button[aria-pressed=true] { color: #4237ba; background: #eeedff; border-color: #c8c4fe; }
+button.employee { width: 100%; padding: 18px; gap: 16px; margin-bottom: 10px; }
+button.employee:hover { border-color: #918af0; }
+[data-state=active] { color: #087252; background: #e3f8ef; }
+.editor { font-size: 14px; overflow-wrap: anywhere; }
+label { font-weight: 550; }
+input, textarea { display: block; margin-top: 7px; width: 100%; padding: 10px 12px; border: 1px solid #cdd2df; border-radius: 8px; font: 400 16px/1.5 'Inter Variable', sans-serif; }
+textarea { resize: vertical; }
+:focus-visible { outline: 2px solid #5146dc; outline-offset: 2px; }
+.danger, [role=alert] { color: #af3035; }
+@media (max-width: 500px) {
+  header .wrap { height: auto; padding-block: 15px; flex-wrap: wrap; gap: 12px; }
+  header .wrap > div { display: contents; }
+  header .divider { display: none; }
+  header nav { order: 1; width: 100%; }
+  header .wrap > a { margin-left: auto; }
+  button.employee { gap: 8px; padding: 12px; }
+  .editor { padding: 16px; }
+}

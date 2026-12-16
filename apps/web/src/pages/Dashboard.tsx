@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 import {
-  ArrowUpRight, CircleCheck, CircleAlert, Database, Laptop,
-  Layers3, RefreshCw, Server, type LucideIcon,
+  CircleCheck, CircleAlert, Database, Laptop,
+  RefreshCw, Server, type LucideIcon,
 } from 'lucide-react'
 import { checkSystem } from '../services/api'
 
@@ -29,16 +29,7 @@ export default function Dashboard() {
     data.database === 'Unknown' ? 'Database status unknown' :
     healthy ? 'All systems operational' : 'Database unavailable'
 
-  return <>
-    <header><div className="wrap flex items-center justify-between">
-      <div className="flex items-center gap-3">
-        <span className="brand"><Layers3 size={22} /></span>
-        <strong>AISC</strong><span className="divider" />Overview
-      </div>
-      <a href="http://127.0.0.1:8000/docs" target="_blank" rel="noreferrer">
-        API docs <ArrowUpRight size={15} />
-      </a>
-    </div></header>
+  return (
     <main className="wrap">
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
@@ -76,5 +67,5 @@ export default function Dashboard() {
         <div><dt>Last check</dt><dd>{dataUpdatedAt ? new Date(dataUpdatedAt).toLocaleTimeString() : '—'}</dd></div>
       </dl>
     </main>
-  </>
+  )
 }

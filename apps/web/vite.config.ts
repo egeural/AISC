@@ -9,7 +9,9 @@ export default defineConfig({
     port: 5173,
     strictPort: true,
     cors: false,
+    headers: { 'X-Frame-Options': 'DENY' },
     proxy: {
+      '/api/v1/': { target: 'http://127.0.0.1:8000', changeOrigin: true },
       '^/(health|ready)$': { target: 'http://127.0.0.1:8000', changeOrigin: true },
     },
   },

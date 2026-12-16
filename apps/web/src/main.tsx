@@ -1,9 +1,11 @@
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
-import { BrowserRouter, Route, Routes } from 'react-router'
+import { BrowserRouter, NavLink, Route, Routes } from 'react-router'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import '@fontsource-variable/inter'
 import './index.css'
+import { Layers3, ArrowUpRight } from 'lucide-react'
+import Employees from './pages/Employees'
 import Dashboard from './pages/Dashboard'
 
 const client = new QueryClient()
@@ -12,7 +14,23 @@ createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <QueryClientProvider client={client}>
       <BrowserRouter>
-        <Routes><Route path="/" element={<Dashboard />} /></Routes>
+        <header><div className="wrap flex items-center justify-between">
+          <div className="flex items-center gap-3">
+            <span className="brand"><Layers3 size={22} /></span>
+            <strong>AISC</strong><span className="divider" />
+            <nav className="flex gap-4">
+              <NavLink to="/">Overview</NavLink>
+              <NavLink to="/employees">Employees</NavLink>
+            </nav>
+          </div>
+          <a href="http://127.0.0.1:8000/docs" target="_blank" rel="noreferrer">
+            API docs <ArrowUpRight size={15} />
+          </a>
+        </div></header>
+        <Routes>
+          <Route path="/" element={<Dashboard />} />
+          <Route path="/employees" element={<Employees />} />
+        </Routes>
       </BrowserRouter>
     </QueryClientProvider>
   </StrictMode>,
