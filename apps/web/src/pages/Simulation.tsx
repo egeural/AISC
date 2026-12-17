@@ -1,3 +1,4 @@
+import { FileTask, type Selection } from './ProjectFiles'
 import Review from './Review'
 import type { Project } from '../services/projects'
 import { useState } from 'react'
@@ -62,7 +63,7 @@ function Timeline({ run }: { run: Execution }) {
     {run.started_at && run.finished_at && <p className="mt-2 text-xs">Duration · {Math.max(0,(Date.parse(run.finished_at)-Date.parse(run.started_at))/1000).toFixed(1)}s</p>}
     {run.failure_code && <p className="mt-2">Reason · {run.failure_code.replaceAll('_', ' ')}</p>}
     {run.retry_count > 0 && <p>Manual retry {run.retry_count} of 2</p>}
-    {run.runtime==='local-coder' && run.artifact && <a className="mt-3" download="Component.patch"
+    {['local-coder','local-project'].includes(run.runtime) && run.artifact && <a className="mt-3" download={run.runtime==='local-project'?'changes.patch':'Component.patch'}
       href={'/api/v1/executions/'+run.id+'/patch'}>Download patch against starting source</a>}
     {run.artifact && <SourceViewer file={run.artifact} />}
     {run.status === 'queued' && <p className="mt-3">Waiting for the local worker. If this persists, check that the worker is running.</p>}
@@ -77,7 +78,7 @@ export default function Simulation({ task, token, paused, project, blocked }: { 
     refetchInterval: query => active(query.state.data?.[0]) ? 1000 : false,
   })
   const start = useMutation({
-    mutationFn: (runtime: Runtime) => simulate(task, token, runtime),
+    mutationFn: (runtime: Runtime | Selection) => typeof runtime==='string' ? simulate(task, token, runtime) : simulate(task,token,'local-project',runtime),
     onSuccess: run => {
       client.setQueryData<Execution[]>(queryKey, old =>
         [run, ...(old ?? []).filter(previous => previous.id !== run.id)])
@@ -98,6 +99,7 @@ export default function Simulation({ task, token, paused, project, blocked }: { 
     const last = runs.data?.find(run => run.runtime === runtime)
     return last && ['failed', 'timed_out', 'interrupted'].includes(last.status) ? last : undefined
   }
+  const batch = previousFailure('local-project')
   const coder = previousFailure('local-coder')
   const planner = previousFailure('local-plan')
   const awaiting = task.status==='pending' && latest?.status==='succeeded' && latest.runtime.startsWith('local-') && !latest.review && latest.artifact
@@ -130,9 +132,12 @@ export default function Simulation({ task, token, paused, project, blocked }: { 
           </button>}
         </fieldset>}
     </div>
+    {task.status==='pending' && !active(latest) && !awaiting && !blocked && <FileTask task={task} project={project}
+      disabled={!!(paused || !task.eligible || !runs.data || runs.isError || start.isPending || (batch && !batch.can_retry))}
+      start={start.mutate}/>}
     {blocked && task.status==='pending' && <p className="mt-3">Waiting for predecessor approval.</p>}
     {task.local_enabled===false && <p>Local AI is disabled for this employee.</p>}
-    {[fake, fixture, offline, coder, planner].map(run => run && !run.can_retry && <p key={run.id} role="alert">
+    {[fake, fixture, offline, coder, planner,batch].map(run => run && !run.can_retry && <p key={run.id} role="alert">
       {run.runtime} · {run.retry_count >= 2 ? 'Retry limit reached.' : 'Review required before retrying.'}
     </p>)}
     {latest && ['queued','running'].includes(latest.status) &&

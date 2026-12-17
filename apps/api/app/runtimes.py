@@ -4,9 +4,14 @@ from dataclasses import dataclass
 from typing import Literal
 
 RuntimeName = Literal[
-    "fake-v1", "fixture-v1", "codex-offline-v1", "local-coder", "local-plan"
+    "fake-v1",
+    "fixture-v1",
+    "codex-offline-v1",
+    "local-coder",
+    "local-plan",
+    "local-project",
 ]
-LOCAL = ("local-coder", "local-plan")
+LOCAL = ("local-coder", "local-plan", "local-project")
 CODEX = "codex-offline-v1"
 TOKENS = 160
 
@@ -21,6 +26,7 @@ RUNTIMES = {
     "fake-v1": Runtime(False),
     "fixture-v1": Runtime(True),
     "local-coder": Runtime(True),
+    "local-project": Runtime(True),
     "local-plan": Runtime(True),
     CODEX: Runtime(True, True),
 }

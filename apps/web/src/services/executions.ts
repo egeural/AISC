@@ -1,6 +1,6 @@
 import type { Task } from './tasks'
 
-export type Runtime = 'fake-v1' | 'fixture-v1' | 'codex-offline-v1' | 'local-coder' | 'local-plan'
+export type Runtime = 'fake-v1' | 'fixture-v1' | 'codex-offline-v1' | 'local-coder' | 'local-plan' | 'local-project'
 
 export type Artifact = { id: string, filename: string, size_bytes: number, sha256: string }
 
@@ -41,11 +41,11 @@ export async function history(id: string): Promise<Execution[]> {
   return response.json()
 }
 
-export async function simulate(task: Task, token: string, runtime: Runtime): Promise<Execution> {
+export async function simulate(task: Task, token: string, runtime: Runtime, selection?: {targets:string[],revision:number}): Promise<Execution> {
   const response = await fetch(path(task.id), {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', 'X-AISC-CSRF': token },
-    body: JSON.stringify({ version: task.version, runtime }),
+    body: JSON.stringify({ version: task.version, runtime, ...selection }),
     signal: AbortSignal.timeout(8000),
   }).catch(() => null)
   if (response?.status === 409) throw new Error((await response.json()).detail)

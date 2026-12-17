@@ -101,9 +101,12 @@ def apply_project(db: Session, project: Project, data: ProjectInput) -> None:
     db.add(project)
     db.flush()
 
+
 class ProjectFiles(Base):
-    __tablename__="project_files"
-    project_id:Mapped[UUID]=mapped_column(ForeignKey("projects.id"),primary_key=True)
-    revision:Mapped[int]
-    files:Mapped[dict]=mapped_column(JSONB,deferred=True)
-    original:Mapped[dict]=mapped_column(JSONB,deferred=True)
+    __tablename__ = "project_files"
+    project_id: Mapped[UUID] = mapped_column(
+        ForeignKey("projects.id"), primary_key=True
+    )
+    revision: Mapped[int]
+    files: Mapped[dict] = mapped_column(JSONB, deferred=True)
+    original: Mapped[dict] = mapped_column(JSONB, deferred=True)

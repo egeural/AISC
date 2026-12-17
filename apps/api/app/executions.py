@@ -18,6 +18,7 @@ from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, Session, mapped_column, relationship
 
 from app.employees import Base, Employee, EmployeeView
+from app.project_files import capture
 from app.projects import Project
 from app.runtimes import LOCAL, RUNTIMES, TOKENS
 from app.tasks import Task, eligible_member
@@ -262,7 +263,12 @@ def local_count(db):
 
 
 def enqueue(
-    db: Session, task: Task, version: int, runtime: str = "fake-v1"
+    db: Session,
+    task: Task,
+    version: int,
+    runtime: str = "fake-v1",
+    targets=None,
+    file_revision=None,
 ) -> Execution:
     # Caller holds the task lock. Replays return the original, even after completion.
     if runtime not in RUNTIMES:
@@ -270,7 +276,12 @@ def enqueue(
     attempts = select(Execution).where(Execution.task_id == task.id)
     replay = db.scalar(attempts.where(Execution.request_version == version))
     if replay:
-        if replay.snapshot["runtime"] != runtime:
+        copy = replay.snapshot.get("copy", {})
+        if (
+            replay.snapshot["runtime"] != runtime
+            or copy.get("targets", []) != (targets or [])
+            or copy.get("revision") != file_revision
+        ):
             raise Conflict("That task version already requested a different runtime.")
         return replay
     if task.status != "pending" or version != task.version:
@@ -359,6 +370,13 @@ def enqueue(
                 if retries == 1
                 else "Start over with the smallest possible valid solution."
             )
+    if runtime == "local-project":
+        try:
+            run.snapshot["copy"] = capture(db, task, targets or [], file_revision)
+        except ValueError as exc:
+            raise Conflict(str(exc)) from None
+    elif targets or file_revision:
+        raise Conflict("Select project mode for files.")
     if RUNTIMES[runtime].synthetic_inference:
         if committed_tokens(db, employee.id) + TOKENS > employee.offline_token_limit:
             raise Conflict(

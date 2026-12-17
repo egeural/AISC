@@ -10,11 +10,17 @@ export default function Review({run, task, token, project}: {
   const client = useQueryClient()
   const file = run.artifact!
   const plan = run.runtime === 'local-plan'
-  const source = useQuery({queryKey:['source',file.id], queryFn:()=>readSource(file.id),retry:false})
+  const batch=run.runtime==='local-project'
+  const source = useQuery({queryKey:[batch?'patch':'source',file.id], queryFn:async()=>{
+    if(!batch)return readSource(file.id)
+    const response=await fetch('/api/v1/executions/'+run.id+'/patch',{cache:'no-store'})
+    if(!response.ok)throw Error('Patch unavailable')
+    return response.text()
+  },retry:false})
   const steps: string[] = plan && source.data ? JSON.parse(source.data) : []
   const review = useMutation({
     mutationFn: (body:object) => write('executions/'+run.id+'/review',token,body),
-    onSettled: () => Promise.all([['tasks'],['workspace'],['executions',task.id]].map(queryKey=>client.invalidateQueries({queryKey}))),
+    onSettled: () => Promise.all([['tasks'],['workspace'],['files',task.project_id],['executions',task.id]].map(queryKey=>client.invalidateQueries({queryKey}))),
   })
   return <form className="review mt-5" onSubmit={e=>{
     e.preventDefault()
@@ -23,8 +29,9 @@ export default function Review({run, task, token, project}: {
     review.mutate({decision,note:data.get('note'),checks:data.getAll('check').map(Number),
       assignments:decision==='accept' ? data.getAll('assignee') : []})
   }}>
-    <h3 className="mt-0">{plan ? 'Review and delegate' : 'Review component'}</h3>
+    <h3 className="mt-0">{plan ? 'Review and delegate' : batch ? 'Review project patch' : 'Review component'}</h3>
     <p className="my-3 text-sm">{plan ? 'Approval creates linked tasks. Review each result before starting the next step.' :
+      batch ? 'Approval updates the stored project copy only. Check the diff and run your own tests before confirming.' :
       'Inspect the source and confirm the requirements. Static checks cannot verify behavior.'}</p>
     {source.isError && <p role="alert">Source unavailable.</p>}
     {source.data && !plan && <pre className="overflow-auto max-h-80 bg-slate-950 text-white p-4 rounded-lg text-xs">{source.data}</pre>}

@@ -144,7 +144,7 @@ export default function Tasks() {
       {!editing && <button className="primary" disabled={!tasks.data || !options.length || failed || busy}
         onClick={() => { save.reset(); ask(''); edit('new') }}><Plus size={17} />New task</button>}
     </div>
-    <p className="mb-5">Run local AI to build a React component or plan a sequence of tasks. Each result needs your review. Simulations and fixtures are for diagnostics.</p>
+    <p className="mb-5">Use Work on project files for multi-file edits, or build a standalone React component and plan tasks. Each result needs your review. Simulations and fixtures are for diagnostics.</p>
     {tasks.data && <WorkerControls state={control.data} token={tasks.data.token} />}
     {control.isError && <p role="alert">Worker status unavailable. Check the API connection.</p>}
     {failed && <div role="alert">Unable to refresh tasks or projects.{' '}

@@ -12,7 +12,8 @@ from sqlalchemy.orm import lazyload
 from app.api.dependencies import DB, csrf_token, require_local_write
 from app.employees import Employee, Input
 from app.executions import Control, Execution, OfflineUsage, control, local_count
-from app.projects import Project
+from app.project_files import patch_text, validate
+from app.projects import Project, ProjectFiles
 from app.runtimes import LOCAL
 from app.tasks import Task, eligible_member
 
@@ -83,6 +84,22 @@ def review(eid: UUID, data: Decision, db: DB):
                 raise HTTPException(422, "Confirm each criterion.")
             if run.snapshot["runtime"] == "local-plan":
                 expand(db, task, run, data.assignments)
+            if run.snapshot["runtime"] == "local-project":
+                row = db.get(ProjectFiles, task.project_id, with_for_update=True)
+                if not row or row.revision != run.snapshot["copy"]["revision"]:
+                    raise HTTPException(
+                        409,
+                        "Project changed. Request changes and rerun.",
+                    )
+                updates = json.loads(run.artifact.content)
+                if set(updates) - set(run.snapshot["copy"]["targets"]):
+                    raise HTTPException(409, "Unapproved paths.")
+                try:
+                    validate(row.files | updates)
+                except ValueError:
+                    raise HTTPException(409, "Project exceeds import limits.") from None
+                row.files = row.files | updates
+                row.revision += 1
             task.status = (
                 "planned" if run.snapshot["runtime"] == "local-plan" else "completed"
             )
@@ -227,10 +244,26 @@ def patch(eid: UUID, db: DB):
     from difflib import unified_diff
 
     run = db.get(Execution, eid)
-    if not run or not run.artifact or run.snapshot["runtime"] != "local-coder":
+    if (
+        not run
+        or not run.artifact
+        or run.snapshot["runtime"] not in ("local-coder", "local-project")
+    ):
         raise HTTPException(404, "No component.")
     if hashlib.sha256(run.artifact.content.encode()).hexdigest() != run.artifact.sha256:
         raise HTTPException(409, "Artifact integrity check failed.")
+    if run.snapshot["runtime"] == "local-project":
+        return Response(
+            patch_text(
+                run.snapshot["copy"]["before"], json.loads(run.artifact.content)
+            ),
+            media_type="text/plain",
+            headers={
+                "Cache-Control": "no-store",
+                "Content-Disposition": 'attachment; filename="changes.patch"',
+                "X-Content-Type-Options": "nosniff",
+            },
+        )
     base = run.snapshot.get("base", "")
     if run.snapshot.get("base_is_plan"):
         base = ""

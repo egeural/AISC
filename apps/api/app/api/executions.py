@@ -4,7 +4,7 @@ from typing import Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Response
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 
 from app.api.dependencies import DB, require_local_write
@@ -28,6 +28,8 @@ router = APIRouter(
 
 
 class StartRequest(Revision):
+    targets: list[str] = Field(default_factory=list, max_length=5)
+    revision: int | None = Field(default=None, strict=True, ge=1)
     runtime: RuntimeName = "fake-v1"
 
 
@@ -40,7 +42,11 @@ def start(task_id: UUID, data: StartRequest, db: DB) -> ExecutionView:
         if task is None:
             raise HTTPException(404, "Task not found.")
         try:
-            return ExecutionView.from_run(enqueue(db, task, data.version, data.runtime))
+            return ExecutionView.from_run(
+                enqueue(
+                    db, task, data.version, data.runtime, data.targets, data.revision
+                )
+            )
         except Conflict as exc:
             raise HTTPException(409, str(exc)) from exc
 

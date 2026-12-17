@@ -11,3 +11,4 @@ fi
 echo "cc324af070c2ecbfd324a30884d2f951a7ff756aba85cb811a6ec436933bb046  $model/model.gguf" | shasum -a 256 -c -
 docker build --network=none -t aisc-local:1 -f infrastructure/docker/local/Dockerfile "$model"
 docker build -t aisc-check:1 infrastructure/docker/check
+docker pull python@sha256:cacea6413405af7efdaae645a67f890109dc8a3b5f138162491a2e56e87306a8

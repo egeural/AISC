@@ -422,3 +422,59 @@ async def test_local_assignment_and_handoff(client, pending, connection, assignm
     )
     assert step(connection)[1] == "execution.failed"
     assert (await client.get(blocked)).json()[0]["failure_code"] == "local_disabled"
+
+
+@pytest.mark.parametrize("stale", [True, False])
+async def test_project_review(client, pending, assignment, connection, stale):
+    project = "/api/v1/projects/" + assignment["project_id"] + "/files"
+    post = {
+        "files": {"src/main.py": "print(1)\n", "README.md": "Example"},
+        "revision": 0,
+    }
+    assert (
+        await client.put(project, json=post, headers={"x-aisc-csrf": ""})
+    ).status_code == 403
+    assert (
+        await client.put(project, json={**post, "files": {"../../bad.py": "1"}})
+    ).status_code == 422
+    result = await client.put(project, json=post)
+    assert result.status_code == 200 and "print(1)" not in result.text
+    assert (await client.put(project, json=post)).status_code == 409
+    params = {
+        "version": 1,
+        "runtime": "local-project",
+        "revision": 1,
+        "targets": ["src/main.py", "new.js"],
+    }
+    path = pending + "/executions"
+    assert (
+        await client.post(path, json={**params, "targets": ["../x.js"]})
+    ).status_code == 409
+    assert (await client.post(path, json=params)).status_code == 202
+    assert (
+        await client.post(path, json={**params, "targets": ["other.ts"]})
+    ).status_code == 409
+    eid, _ = step(connection)
+    with (
+        Session(connection, join_transaction_mode="create_savepoint") as db,
+        db.begin(),
+    ):
+        complete(
+            db,
+            eid,
+            b'{"src/main.py":"print(2)","new.js":"const x=2"}',
+            None,
+            removed=True,
+            owner=WORKER,
+        )
+    assert not (await client.get(project + "/patch")).text
+    url = f"/api/v1/executions/{eid}"
+    diff = (await client.get(url + "/patch")).text
+    assert "print(2)" in diff and "b/new.js" in diff
+    if stale:
+        await client.put(project, json={**post, "revision": 1})
+    approval = await client.post(
+        url + "/review", json={"decision": "accept", "checks": [0, 1]}
+    )
+    assert approval.status_code == (409 if stale else 200)
+    assert (await client.get(project + "/patch")).text == ("" if stale else diff)

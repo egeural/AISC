@@ -5,3 +5,4 @@ RUN npm ci --no-audit --ignore-scripts --no-fund
 COPY check.mjs .
 USER 65534:65534
 CMD ["node","/check/check.mjs"]
+COPY project.mjs .

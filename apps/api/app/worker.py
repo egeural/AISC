@@ -220,9 +220,11 @@ def complete(
             task.version += 1
         return
     run.artifact = Artifact(
-        filename={"local-plan": "Plan.json", "local-coder": "Component.tsx"}.get(
-            run.snapshot["runtime"], FILENAME
-        ),
+        filename={
+            "local-project": "Changes.json",
+            "local-plan": "Plan.json",
+            "local-coder": "Component.tsx",
+        }.get(run.snapshot["runtime"], FILENAME),
         size_bytes=len(output),
         sha256=checksum(output),
         content=output.decode(),

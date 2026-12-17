@@ -58,6 +58,24 @@ def create_args(execution_id: UUID, owner: UUID, codex=False, stage=None) -> lis
     # Docker client configuration can otherwise inject authenticated proxy URLs.
     for key in ("http_proxy", "https_proxy", "ftp_proxy", "all_proxy", "no_proxy"):
         args.extend(["--env", key + "=", "--env", key.upper() + "="])
+    if stage == "syntax":
+        return [*args, "aisc-check:1", "node", "/check/project.mjs"]
+    if stage == "python":
+        return [
+            *args,
+            "python@sha256:cacea6413405af7efdaae645a67f890109dc8a3b5f138162491a2e56e87306a8",
+            "python",
+            "-I",
+            "-B",
+            "-c",
+            "import ast,json,sys\n"
+            "for source in json.load(sys.stdin):\n"
+            " tree=ast.parse(source)\n"
+            " names=[n.name for n in tree.body if isinstance(n,"
+            "(ast.FunctionDef,ast.AsyncFunctionDef,ast.ClassDef))]\n"
+            " if len(set(names))!=len(names):sys.exit(1)\n"
+            "print('PASS')",
+        ]
     if stage:
         return [*args, {"generate": "aisc-local:1", "check": "aisc-check:1"}[stage]]
     if codex:

@@ -1,3 +1,4 @@
+import { ProjectFiles } from './ProjectFiles'
 import { useState, type FormEvent } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { FolderKanban, Pencil, Plus, Users } from 'lucide-react'
@@ -149,6 +150,7 @@ export default function Projects() {
                 <span className="text-amber-800"> · Unavailable ({member.status})</span>}
             </span>)}
           </div>
+          <ProjectFiles id={project.id} token={data.token}/>
           <ProjectHistory id={project.id}/>
         </article>)}
       </div>)}
