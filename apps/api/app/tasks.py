@@ -63,6 +63,7 @@ class TaskView(TaskFields):
     project_id: UUID
     project_name: str
     employee_name: str
+    offline_token_limit: int
     eligible: bool
     status: Literal["draft", "pending", "cancelling", "cancelled"]
     version: int
@@ -77,6 +78,7 @@ def task_query():
             Task.__table__,
             Project.name.label("project_name"),
             Employee.name.label("employee_name"),
+            Employee.offline_token_limit,
             (
                 (Employee.status == "active") & assignments.c.employee_id.is_not(None)
             ).label("eligible"),

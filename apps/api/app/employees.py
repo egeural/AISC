@@ -15,6 +15,7 @@ class Employee(Base):
     __tablename__ = "employees"
 
     id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    offline_token_limit: Mapped[int] = mapped_column(server_default="0")
     name: Mapped[str] = mapped_column(String(100))
     role: Mapped[str] = mapped_column(String(120))
     personality: Mapped[str] = mapped_column(String(2000))
@@ -47,7 +48,11 @@ class Input(BaseModel):
         return self
 
 
+OfflineLimit = Annotated[int, Field(strict=True, ge=0, le=1000000)]
+
+
 class CreateEmployee(Input):
+    offline_token_limit: OfflineLimit = 0
     name: Name
     role: Role
     personality: Personality = ""
@@ -55,6 +60,7 @@ class CreateEmployee(Input):
 
 
 class EditEmployee(Input):
+    offline_token_limit: OfflineLimit | None = None
     version: int = Field(strict=True, ge=1)
     name: Name | None = None
     role: Role | None = None

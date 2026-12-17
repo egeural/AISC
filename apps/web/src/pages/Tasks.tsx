@@ -129,7 +129,7 @@ export default function Tasks() {
       {!editing && <button className="primary" disabled={!tasks.data || !options.length || failed || busy}
         onClick={() => { save.reset(); ask(''); edit('new') }}><Plus size={17} />New task</button>}
     </div>
-    <p className="mb-5">The isolated fixture creates a sample WorkoutSummary.tsx in Docker. Both modes leave tasks pending and use no AI.</p>
+    <p className="mb-5">The fixture and offline Codex return the same sample WorkoutSummary.tsx. All modes leave tasks pending. No live inference or charges.</p>
     {tasks.data && <WorkerControls state={control.data} token={tasks.data.token} />}
     {control.isError && <p role="alert">Worker status unavailable. Check the API connection.</p>}
     {failed && <div role="alert">Unable to refresh tasks or projects.{' '}

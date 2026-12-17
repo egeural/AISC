@@ -18,11 +18,19 @@ from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, Session, mapped_column, relationship
 
 from app.employees import Base, Employee, EmployeeView
+from app.runtimes import RUNTIMES, TOKENS
 from app.tasks import Task, eligible_member
 
 ACTIVE = ("queued", "running", "stopping")
 MAX_RETRIES = 2
-RETRYABLE = {"ineligible", "worker_lost", "deadline", "docker_error", "runtime_error"}
+RETRYABLE = {
+    "offline_limit",
+    "ineligible",
+    "worker_lost",
+    "deadline",
+    "docker_error",
+    "runtime_error",
+}
 
 
 class Control(Base):
@@ -72,6 +80,41 @@ class ArtifactView(BaseModel):
     sha256: str
 
 
+class OfflineUsage(Base):
+    __tablename__ = "offline_usage"
+    execution_id: Mapped[UUID] = mapped_column(
+        ForeignKey("executions.id"), primary_key=True
+    )
+    employee_id: Mapped[UUID] = mapped_column(ForeignKey("employees.id"), index=True)
+    state: Mapped[str] = mapped_column(String(16))
+    reserved: Mapped[int]
+    input_tokens: Mapped[int | None]
+    cached_input_tokens: Mapped[int | None]
+    output_tokens: Mapped[int | None]
+
+
+class UsageView(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    synthetic: Literal[True] = True
+    state: str
+    reserved: int
+    input_tokens: int | None
+    cached_input_tokens: int | None
+    output_tokens: int | None
+
+
+def committed_tokens(db: Session, employee_id: UUID) -> int:
+    return (
+        db.scalar(
+            select(func.sum(OfflineUsage.reserved)).where(
+                OfflineUsage.employee_id == employee_id,
+                OfflineUsage.state != "released",
+            )
+        )
+        or 0
+    )
+
+
 class Execution(Base):
     __tablename__ = "executions"
     __table_args__ = (
@@ -112,6 +155,7 @@ class Execution(Base):
     )
     events: Mapped[list[Event]] = relationship(order_by=Event.sequence, lazy="selectin")
 
+    usage: Mapped[OfflineUsage | None] = relationship(lazy="selectin")
     artifact: Mapped[Artifact | None] = relationship(lazy="selectin")
 
     def record(self, kind: str, message: str):
@@ -160,6 +204,7 @@ class ExecutionView(BaseModel):
     employee_name: str
     employee_version: int
     runtime: str
+    usage: UsageView | None
     artifact: ArtifactView | None
 
     @classmethod
@@ -182,6 +227,7 @@ class ExecutionView(BaseModel):
                     "failure_code",
                     "retry_count",
                     "artifact",
+                    "usage",
                 )
             },
             can_retry=run.status not in ACTIVE
@@ -201,6 +247,8 @@ def enqueue(
     db: Session, task: Task, version: int, runtime: str = "fake-v1"
 ) -> Execution:
     # Caller holds the task lock. Replays return the original, even after completion.
+    if runtime not in RUNTIMES:
+        raise Conflict("Unsupported runtime.")
     attempts = select(Execution).where(Execution.task_id == task.id)
     replay = db.scalar(attempts.where(Execution.request_version == version))
     if replay:
@@ -244,6 +292,14 @@ def enqueue(
             },
         },
     )
+    if RUNTIMES[runtime].synthetic_inference:
+        if committed_tokens(db, employee.id) + TOKENS > employee.offline_token_limit:
+            raise Conflict(
+                "Offline allowance exhausted. Raise the employee’s token limit."
+            )
+        run.usage = OfflineUsage(
+            employee_id=employee.id, state="reserved", reserved=TOKENS
+        )
     task.version += 1
     if retries:
         run.snapshot["retry_of"] = str(previous.id)
@@ -256,8 +312,10 @@ def enqueue(
 def stop(run: Execution, reason: str) -> None:
     if run.status not in ("queued", "running"):
         return
+    if run.usage and run.usage.state in ("reserved", "authorized"):
+        run.usage.state = "released" if run.usage.state == "reserved" else "unknown"
     run.failure_code = reason
-    if run.status == "running" and run.snapshot["runtime"] == "fixture-v1":
+    if run.status == "running" and run.snapshot["runtime"] != "fake-v1":
         run.status = "stopping"
         run.record("execution.stopping", "Waiting for Docker cleanup confirmation.")
         run.next_step_at = func.now()
@@ -267,17 +325,19 @@ def stop(run: Execution, reason: str) -> None:
 
 def finish_stop(run: Execution):
     status, message = {
+        "unsupported": ("failed", "Unsupported runtime. Review required."),
+        "offline_limit": ("failed", "Offline allowance revoked."),
         "deadline": ("timed_out", "Execution deadline exceeded."),
         "worker_lost": ("interrupted", "Worker heartbeat expired."),
         "cancelled": ("cancelled", "Execution cancelled."),
         "emergency": ("cancelled", "Stopped by the emergency switch."),
         "ineligible": ("failed", "Assignment no longer eligible."),
-        "invalid_output": ("failed", "Fixture validation failed. Review required."),
+        "invalid_output": ("failed", "Artifact validation failed. Review required."),
         "docker_error": (
             "failed",
             "Docker failure. Check the daemon and pinned image.",
         ),
-        "runtime_error": ("failed", "Fixture runtime failed."),
+        "runtime_error": ("failed", "Isolated runtime failed."),
     }[run.failure_code]
     run.finish(status, message)
 

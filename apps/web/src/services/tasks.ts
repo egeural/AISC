@@ -12,6 +12,7 @@ export type Task = Assignment & {
   project_name: string
   employee_name: string
   eligible: boolean
+  offline_token_limit?: number
   status: 'draft' | 'pending' | 'cancelling' | 'cancelled'
 }
 

@@ -1,6 +1,22 @@
 # AISC
 
-AI Software Company is a personal development platform in progress. Milestone 7 adds execution controls and recovery for local simulations and Docker fixtures.
+AI Software Company is a personal development platform in progress. Milestone 8B adds an offline Codex adapter alongside simulations and Docker fixtures.
+
+## Offline Codex
+
+Build the dedicated image from the repository root. Initial setup downloads public Node and npm packages. Rebuild after adapter changes. No host Codex installation, login, API key or inference subscription is needed.
+
+```sh
+docker build -t aisc-codex:0.178.0 infrastructure/docker/codex
+```
+
+1. Follow [Start or restart](#start-or-restart) below, including migration 0008.
+2. In [Employees](http://127.0.0.1:5173/employees), set **Offline Codex token limit** to 160 for one attempt or 320 for two. Zero disables it by default. This cumulative allowance spans all projects for that employee.
+3. Assign the employee to a project and submit a pending task. Choose **Run offline Codex** in Tasks. The CLI sends one request to its private mock. There is no live model or charge.
+4. Verify **Synthetic usage** shows 120 input tokens (20 cached) and 40 output tokens. Open **View source** and reload to verify history. The only accepted output is the bundled WorkoutSummary.tsx sample. Task requirements stay pending.
+5. Another attempt beyond the limit should be refused. Raise the cumulative limit to allow further runs. Stopping before authorization releases the reservation. Unknown usage after authorization continues to count.
+
+The CLI uses structured output only. Nested sandbox creation was denied on the tested Docker Desktop host. Keep shell tools disabled. See [security boundaries](docs/SECURITY.md).
 
 ## Execution controls
 
@@ -9,11 +25,11 @@ On [Tasks](http://127.0.0.1:5173/tasks), check the worker heartbeat before start
 - **Stop attempt** stops one queued or running execution and leaves its task pending.
 - **Cancel task** permanently cancels the assignment and requests termination of its active attempt.
 - **Emergency stop** immediately blocks new requests across every project, cancels queued attempts and requests termination of running work. The switch persists across restarts. **Resume queue** permits new requests after cleanup. Stopped attempts stay in history.
-- A fixture stays **stopping** until the worker confirms the container is gone. If cleanup stalls, restore the original Docker Desktop context and PostgreSQL, then restart the worker. Check the latest event before resuming. A stopped worker cannot remove containers.
-- Runs have 30 seconds from claim. A lost fixture heartbeat expires after 10 seconds. Once a worker is available, it reconciles the old container and records the outcome. A simulation can resume from its checkpoint within its deadline.
-- Review the failure reason before retrying. An eligible failure allows up to two manual retries per task and runtime, each recorded separately. No automatic retry launches. An invalid fixture requires review.
+- An isolated execution stays **stopping** until the worker confirms the container is gone. If cleanup stalls, restore the original Docker Desktop context and PostgreSQL, then restart the worker. Check the latest event before resuming. A stopped worker cannot remove containers.
+- Runs have 30 seconds from claim. A lost isolated worker heartbeat expires after 10 seconds. Once a worker is available, it reconciles the old container and records the outcome. A simulation can resume from its checkpoint within its deadline.
+- Review the failure reason before retrying. An eligible failure allows up to two manual retries per task and runtime, each recorded separately. No automatic retry launches. An invalid artifact requires review.
 
-Before upgrading an older checkout, let active work finish and stop the old API and workers. Apply migrations through 0007 before restarting all services. Use a single trusted local Docker context throughout.
+Before upgrading an older checkout, let active work finish and stop the old API and workers. Apply migrations through 0008 before restarting all services. Use a single trusted local Docker context throughout.
 
 ## Isolated execution
 
@@ -53,7 +69,7 @@ After starting both servers, open [Employees](http://127.0.0.1:5173/employees) u
 
 **Disable** and **Enable** are reversible. Save edits before changing status. **Archive** requires confirmation and permanently locks the record. Open **Archived** to inspect it. A version conflict leaves the draft visible. Copy any changes you need before refreshing.
 
-For an existing checkout, use the restart instructions below to apply migrations through 0007 and restart both servers. No new dependencies are needed.
+For an existing checkout, use the restart instructions below to apply migrations through 0008 and restart both servers. Build the offline image if using Codex.
 
 ## Local setup
 
@@ -115,7 +131,7 @@ With PostgreSQL running and migrations applied, use the following commands from 
 (cd apps/web && npm test && npm run typecheck && npm run build)
 ```
 
-To include the live container inspection and cleanup test, pull the pinned image and run the following from the root. Normal pytest runs skip the two live Docker tests.
+For live container inspection, cancellation and CLI checks, pull the fixture image and build the offline image as described above. Normal pytest runs skip the live Docker tests.
 
 ```sh
 (cd apps/api && AISC_TEST_DOCKER=1 .venv/bin/pytest -q)

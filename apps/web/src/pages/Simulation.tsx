@@ -36,6 +36,12 @@ function Timeline({ run }: { run: Execution }) {
   return <div className="mt-3 text-sm">
     <p>{run.employee_name} · Profile v{run.employee_version} · {run.runtime}</p>
     <p className="text-xs mt-1">Execution {run.id}</p>
+    {run.usage && <div className="mt-3 rounded-lg border border-slate-200 bg-white p-3">
+      <p className="font-medium">Synthetic usage · {run.usage.state} · No charge</p>
+      {run.usage.state === 'recorded'
+        ? <p>{run.usage.input_tokens} input ({run.usage.cached_input_tokens} cached) · {run.usage.output_tokens} output</p>
+        : <p>{run.usage.reserved} tokens {run.usage.state === 'released' ? 'released' : 'reserved'}</p>}
+    </div>}
     <ol className="grid gap-2 mt-4" aria-live="polite">
       {run.events.map(event => <li key={event.sequence} className="flex flex-wrap gap-x-3">
         <time dateTime={event.created_at} className="text-slate-500 tabular-nums">
@@ -86,6 +92,7 @@ export default function Simulation({ task, token, paused }: { task: Task, token:
     return last && ['failed', 'timed_out', 'interrupted'].includes(last.status) ? last : undefined
   }
   const fake = previousFailure('fake-v1')
+  const offline = previousFailure('codex-offline-v1')
   const fixture = previousFailure('fixture-v1')
   if (task.status === 'cancelled' && !latest && !runs.isError) return null
   return <section className="mt-5 border-t border-slate-200 pt-4">
@@ -99,9 +106,13 @@ export default function Simulation({ task, token, paused }: { task: Task, token:
           <button className="primary" disabled={fixture && !fixture.can_retry} onClick={() => start.mutate('fixture-v1')}>
             <Box size={16} />{fixture ? 'Retry fixture' : 'Run isolated fixture'}
           </button>
+          {!!task.offline_token_limit && <button disabled={offline && !offline.can_retry}
+            onClick={() => start.mutate('codex-offline-v1')}>
+            <Play size={15} />{offline ? 'Retry offline Codex' : 'Run offline Codex'}
+          </button>}
         </fieldset>}
     </div>
-    {[fake, fixture].map(run => run && !run.can_retry && <p key={run.id} role="alert">
+    {[fake, fixture, offline].map(run => run && !run.can_retry && <p key={run.id} role="alert">
       {run.runtime} · {run.retry_count >= 2 ? 'Retry limit reached.' : 'Review required before retrying.'}
     </p>)}
     {latest && ['queued','running'].includes(latest.status) &&

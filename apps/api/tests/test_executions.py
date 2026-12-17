@@ -12,7 +12,13 @@ tasks = "/api/v1/tasks"
 async def pending(client, assignment, connection, monkeypatch):
     monkeypatch.setattr("app.worker.SCHEDULER_LOCK", -12345)
     # Shadow only the queue so a test can never claim a user's queued work.
-    for table in ["executions", "execution_events", "artifacts", "execution_control"]:
+    for table in [
+        "executions",
+        "execution_events",
+        "artifacts",
+        "offline_usage",
+        "execution_control",
+    ]:
         connection.execute(
             text(
                 f"CREATE TEMP TABLE {table} (LIKE public.{table} INCLUDING ALL)"
@@ -245,3 +251,74 @@ async def test_stop_attempt_preserves_task(client, pending, connection, running)
         assert (await client.post(url)).json()["status"] == "cancelled"
     assert (await client.get(pending)).json()["status"] == "pending"
     assert step(connection) is None
+
+
+async def test_offline_reservation(client, pending, assignment):
+    path = pending + "/executions"
+    employee = "/api/v1/employees/" + assignment["employee_id"]
+    data = {"version": 1, "runtime": "codex-offline-v1"}
+    assert (await client.get(employee)).json()["offline_token_limit"] == 0
+    assert (await client.post(path, json=data)).status_code == 409
+    assert (
+        await client.post(path, json={**data, "runtime": "live"})
+    ).status_code == 422
+    assert (
+        await client.post(path, json={**data, "endpoint": "external"})
+    ).status_code == 422
+    await client.patch(employee, json={"version": 1, "offline_token_limit": 160})
+    row = (await client.post(path, json=data)).json()
+    assert row["usage"]["state"] == "reserved"
+    assert (await client.post(path, json=data)).json() == row
+    other = (await client.post(tasks, json={**assignment, "status": "pending"})).json()
+    second = tasks + "/" + other["id"] + "/executions"
+    assert (await client.post(second, json=data)).status_code == 409
+    cancel = await client.post("/api/v1/executions/" + row["id"] + "/cancel")
+    assert cancel.json()["usage"]["state"] == "released"
+    assert (await client.post(second, json=data)).status_code == 202
+
+
+@pytest.mark.parametrize(
+    "scenario", ["lost", "deadline", "cancel", "emergency", "limit"]
+)
+async def test_offline_revocation(
+    client, pending, connection, assignment, monkeypatch, scenario
+):
+    from app.worker import heartbeat
+
+    monkeypatch.setattr("app.worker.engine", connection)
+    path = pending + "/executions"
+    employee = "/api/v1/employees/" + assignment["employee_id"]
+    await client.patch(employee, json={"version": 1, "offline_token_limit": 160})
+    data = {"version": 1, "runtime": "codex-offline-v1"}
+    assert (await client.post(path, json=data)).status_code == 202
+    eid, kind = step(connection)
+    assert kind == "codex.claimed"
+    if scenario != "limit":
+        assert heartbeat(eid, grant=True)
+        assert not heartbeat(eid, grant=True)
+    if scenario == "lost":
+        connection.execute(
+            text("UPDATE pg_temp.executions SET heartbeat_at=now()-interval '12s'")
+        )
+        step(connection)
+    elif scenario == "deadline":
+        connection.execute(
+            text("UPDATE pg_temp.executions SET deadline_at=now()-interval '1s'")
+        )
+    elif scenario == "limit":
+        await client.patch(employee, json={"version": 2, "offline_token_limit": 0})
+    elif scenario == "cancel":
+        await client.post(f"/api/v1/executions/{eid}/cancel")
+    else:
+        await client.post("/api/v1/execution-control/stop")
+    assert not heartbeat(eid, grant=True)
+    assert not heartbeat(eid, counts=(120, 20, 40))
+    finish(connection, eid)
+    row = (await client.get(path)).json()[0]
+    assert row["usage"]["state"] == ("released" if scenario == "limit" else "unknown")
+    assert row["usage"]["input_tokens"] is None and not row["artifact"]
+    assert row["status"] == {
+        "lost": "interrupted",
+        "deadline": "timed_out",
+        "limit": "failed",
+    }.get(scenario, "cancelled")

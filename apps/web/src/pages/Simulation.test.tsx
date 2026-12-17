@@ -14,10 +14,10 @@ const run = {
   events: [{ sequence: 1, kind: 'execution.queued', message: 'Queued locally', created_at: '2026-01-01T12:00:00Z' }],
 }
 
-function mount(request: ReturnType<typeof vi.fn>) {
+function mount(request: ReturnType<typeof vi.fn>, limit = 0) {
   vi.stubGlobal('fetch', request)
   render(<QueryClientProvider client={new QueryClient()}>
-    <Simulation task={task} token="test" />
+    <Simulation task={{...task, offline_token_limit: limit}} token="test" />
   </QueryClientProvider>)
 }
 
@@ -81,4 +81,14 @@ it('keeps starts unavailable during unconfirmed container cleanup', async () => 
   mount(vi.fn().mockResolvedValue(Response.json([{ ...run, status: 'stopping' }])))
   await screen.findByText(/waiting for Docker confirmation/)
   expect(screen.queryByRole('button')).toBeNull()
+})
+
+it('shows opted-in offline runs and labels unknown consumption without inventing totals', async () => {
+  const stopped = { ...run, runtime: 'codex-offline-v1', status: 'cancelled',
+    usage: { synthetic: true, state: 'unknown', reserved: 160 } }
+  mount(vi.fn().mockResolvedValue(Response.json([stopped])), 320)
+  await screen.findByText(/Synthetic usage · unknown · No charge/)
+  screen.getByText('160 tokens reserved')
+  screen.getByRole('button', { name: 'Run offline Codex' })
+  expect(screen.queryByText(/cached/)).toBeNull()
 })

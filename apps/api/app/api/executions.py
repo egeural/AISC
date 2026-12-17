@@ -19,6 +19,7 @@ from app.executions import (
     enqueue,
     stop,
 )
+from app.runtimes import RuntimeName
 from app.tasks import Revision, Task
 
 router = APIRouter(
@@ -27,7 +28,7 @@ router = APIRouter(
 
 
 class StartRequest(Revision):
-    runtime: Literal["fake-v1", "fixture-v1"] = "fake-v1"
+    runtime: RuntimeName = "fake-v1"
 
 
 @router.post("/tasks/{task_id}/executions", status_code=202)

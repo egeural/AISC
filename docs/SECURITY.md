@@ -13,3 +13,13 @@ The fixture runs with UID and GID 65534, no networking beyond loopback, a read-o
 Attempts retain plaintext snapshots. Only artifact metadata and selected execution fields reach the history endpoint. Source is served as text with nosniff and a restrictive CSP. React renders it as text without compiling it. Docker diagnostics are excluded from user-facing events. Do not store secrets in profiles, tasks or templates.
 
 Before introducing real agents, verify credential isolation, network policy, independent runtime limits and provider-side cancellation. Remote use requires authentication, authorization, HTTPS and an approved deployment design.
+
+## Offline Codex boundary
+
+The dedicated build context allowlists the bridge, schema and npm manifests. The base image is digest-pinned, npm checks locked package integrity, install scripts are disabled and the build checks CLI 0.178.0 without networking. The local image tag and Docker administrator must be trusted. Rebuild from reviewed sources if that trust changes.
+
+The worker never mounts the host home, checkout, credentials or Docker socket. The same restrictions as the fixture apply with 1 CPU, 512 MiB memory, 96 processes and fresh noexec tmpfs mounts at /workspace (32 MiB) and /tmp (16 MiB). Docker networking is disabled. A private 127.0.0.1 listener receives one synthetic request inside the container. No ports are published. Only HOME, CODEX_HOME and PATH are passed to the CLI launcher. The home is disposable. User text travels on stdin. The worker drops stderr, caps the stream at 64 KiB and stores no raw tool output or reasoning.
+
+The CLI runs ephemeral, read-only and noninteractive with web search and shell tools disabled. The fixed mock can only emit a message. The container has no real provider credentials, fallback service or live execution mode. A synthetic host canary and live process inspection test the current boundary. The bridge shares the CLI container and cannot protect a future provider credential. Keep any such credential outside this boundary.
+
+The Linux sandbox diagnostic (`codex sandbox linux /bin/true`) failed to create a nested namespace on the tested Docker Desktop ARM64 host. No capabilities were added. This milestone verifies structured responses only. Command execution and live inference require separate design, isolation verification and founder approval.

@@ -3,6 +3,7 @@ export type Profile = {
   role: string
   instructions: string
   personality: string
+  offline_token_limit?: number
 }
 
 export type Employee = Profile & {

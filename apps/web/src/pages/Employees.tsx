@@ -23,6 +23,7 @@ function Editor({ employee, token, close }: {
             : [saved, ...previous.employees],
         })
       void client.invalidateQueries({ queryKey })
+      void client.invalidateQueries({ queryKey: ['tasks'] })
       close()
     },
   })
@@ -31,7 +32,9 @@ function Editor({ employee, token, close }: {
     event.preventDefault()
     const fields = new FormData(event.currentTarget)
     const read = (key: string) => String(fields.get(key) ?? '').trim()
+    const limit = Number(read('offline_token_limit'))
     save.mutate({
+      ...(employee || limit ? { offline_token_limit: limit } : {}),
       name: read('name'), role: read('role'),
       instructions: read('instructions'), personality: read('personality'),
     })
@@ -58,6 +61,12 @@ function Editor({ employee, token, close }: {
           <textarea name="instructions" rows={6} required maxLength={12000}
             placeholder="Describe responsibilities and working guidelines. Leave out credentials."
             readOnly={archived} defaultValue={employee?.instructions} />
+        </label>
+        <label>Offline Codex token limit
+          <input name="offline_token_limit" type="number" min={0} max={1000000} required
+            readOnly={archived} defaultValue={employee?.offline_token_limit ?? 0} />
+          <span className="text-sm font-normal">Zero disables Codex. Each offline attempt reserves 160 synthetic tokens
+            against this lifetime limit. No provider or charges.</span>
         </label>
         {!archived && <button className="primary justify-self-end">
           {save.isPending ? 'Saving…' : employee ? 'Save changes' : 'Create employee'}
