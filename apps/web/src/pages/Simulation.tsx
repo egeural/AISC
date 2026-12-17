@@ -132,7 +132,7 @@ export default function Simulation({ task, token, paused, project, blocked }: { 
           </button>}
         </fieldset>}
     </div>
-    {task.status==='pending' && !active(latest) && !awaiting && !blocked && <FileTask task={task} project={project}
+    {task.status==='pending' && !active(latest) && !awaiting && !blocked && <FileTask token={token} task={task} project={project}
       disabled={!!(paused || !task.eligible || !runs.data || runs.isError || start.isPending || (batch && !batch.can_retry))}
       start={start.mutate}/>}
     {blocked && task.status==='pending' && <p className="mt-3">Waiting for predecessor approval.</p>}

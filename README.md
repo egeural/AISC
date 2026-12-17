@@ -20,11 +20,11 @@ The build downloads an approximately 1.12 GB [Qwen2.5 Coder 1.5B Instruct model]
 5. **Projects → Activity and files** lists results. Download source or use the task timeline to download a unified patch against the starting file, previous revision or handoff. The patch targets Component.tsx. Review it and use `git apply --check Component.patch` in your own working tree before considering application.
 6. For a team workflow, use **Plan and delegate** on an independent task without successors. Review the plan and choose a member for each step. Approval creates linked tasks and marks the original as planned. Start each step after its predecessor is approved. The final step carries the original checks. Work does not auto-launch on approval.
 
-**Settings** caps new local attempts per UTC day, initially 30. A zero limit blocks new admissions. Emergency stop is available in Tasks. Models may produce incorrect or incomplete code. Generated source never runs automatically. Use compact inputs and review all exports. This local version has no access to your repositories, GitHub, paid providers or AWS.
+**Settings** caps new local attempts per UTC day, initially 30. A zero limit blocks new admissions. Emergency stop is available in Tasks. Models may produce incorrect or incomplete code. Generated source never runs automatically. Use compact inputs and review all exports. These limits apply to the local worker. External Terminal sessions use their own credentials, access and billing.
 
 The diagnostic paths below are optional. Offline Codex always uses a synthetic response.
 
-## Local projects and manual CLI handoff
+## Local projects and CLI handoff
 
 After updating an earlier install, stop the old processes, rerun `sh scripts/build-local.sh` for the updated checkers, then `sh scripts/start-local.sh`.
 
@@ -32,7 +32,17 @@ After updating an earlier install, stop the old processes, rerun `sh scripts/bui
 2. Open a pending assignment in **Tasks → Work on project files**. Select existing targets or add new relative paths, one per line. Click **Run on selected files**. The local model receives bounded snippets and generates one file at a time. The 180-second limit covers the whole attempt.
 3. Inspect **Reviews → Review project patch**. The attempt patch is available before approval for testing on a separate working copy. Confirm the criteria or request a revision. Approval updates the stored project copy only. A stale result must be regenerated if the copy changed.
 4. Download the cumulative approved patch under **Projects → Local project files**. Use `git apply --check project.patch` from your own project root before considering application. Reimport after updating the original files. Replacing the stored copy resets the cumulative diff. Old execution artifacts and snapshots remain in the local database.
-5. To use a personal CLI manually, choose **Codex** or **Claude Code** under the task, review the preview and copy the prompt. Launch the official CLI yourself in the intended directory. Confirm account and billing settings before pasting. The prompt contains project and employee instructions, criteria and selected paths. It does not include file bodies. CLI activity and billing are outside AISC. No automatic provider submission, credential sharing or result synchronization occurs.
+5. For a separate interactive CLI session, follow the Terminal instructions below. The **Copy prompt** option remains available.
+
+### Open a personal CLI on macOS
+
+Use a trusted Mac with AISC running in the logged-in desktop session. Install the official CLI at `/opt/homebrew/bin/codex` or `/opt/homebrew/bin/claude` and sign in through the CLI. Check the active account and billing settings yourself. AISC does not verify your plan or enforce a provider spending limit.
+
+1. Open a pending eligible task under **Tasks → Work on project files · Open Codex or Claude Code**. Importing files is optional. Target names in the preview are guidance only.
+2. Select a CLI, review the employee prompt and click **Open Codex for approval** or **Open Claude Code for approval**.
+3. Choose the actual trusted project folder in the macOS picker. A browser import provides no persistent path. Verify the exact directory and prompt in Terminal. The external CLI may read files beyond any imported selection.
+4. Type `SEND` and press Return to submit once. Return without text cancels. The request expires after five minutes. Only one approval may be pending. If the task, employee or project changes, refresh and start again.
+5. Continue in Terminal, handling any CLI prompts for login or project trust there. Codex starts read-only with on-request approvals. Claude Code starts in plan mode with safe mode and read tools. End an external session in Terminal. AISC does not capture its output, update the task automatically or stop a running CLI via emergency stop.
 
 Supported project inputs are UTF-8 JS, JSX, MJS, CJS, TS, TSX, Python, JSON, HTML, CSS and Markdown. Use simple relative paths with letters, digits, dots, underscores and hyphens. Up to 500 files, 64 KiB per file and 4 MiB total. The small model edits up to five files per run with a 4,000-byte input limit per target. Larger files are context only. Project mode checks syntax for JS/TS, Python and JSON and applies basic file checks for the rest. It does not run project code, dependency installs or test suites.
 

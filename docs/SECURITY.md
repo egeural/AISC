@@ -30,8 +30,13 @@ The local path uses a pinned llama.cpp image and checksum-verified GGUF weights.
 
 All local employee permissions initially allow explicit local runs. Disable this per profile as needed. Pasted source, snapshots, reviewer feedback and generated artifacts are stored in plaintext. Never submit credentials. Model output is untrusted even after type checking and approval. Source and patches are inert downloads. Inspect them before applying or running them. The product has no user login and must remain on loopback.
 
-## Folder selection and manual handoff
+## Folder selection and CLI handoff
 
 The browser enumerates the folder explicitly chosen by the user. Only checked eligible files are read for import. The server revalidates paths, sizes and common credential patterns. These filters cannot detect all secrets. Inspect every selection. The baseline, working copy, historical prompts, source excerpts and artifacts persist locally in plaintext. Patches may include removed lines from the imported source. Inspect them before sharing.
 
-The CLI selector formats text in the browser. Copying a prompt replaces clipboard contents. No CLI is invoked and no provider is contacted. Once you paste into a separate tool, its permissions, login, usage and network policy apply independently. Never paste subscription credentials into AISC.
+The Copy prompt button replaces clipboard contents without invoking a CLI or contacting a provider. Once you paste into a separate tool, its permissions, login, usage and network policy apply independently. Never paste subscription credentials into AISC.
+
+
+The optional Terminal button opens a local macOS client outside Docker. It requires the existing loopback write protections. A private, randomly named directory holds a one-use Unix socket and a short-lived launcher. The launcher contains only installation paths and the socket name. The server reconstructs the prompt and compares it to the digest of the browser preview. The helper selects and pins the actual working directory. The API checks assignment, prompt, versions, queue state and expiry again after the user types SEND.
+
+The personal CLI starts only after confirmation. The prompt is passed as a single argument without shell evaluation. It can appear in local process listings, Terminal scrollback and CLI history. The helper forwards a limited environment without API key variables. CLI account settings, saved credentials, project instructions and trust decisions may still affect access and charges. Only choose trusted folders. Planning and read-only settings are not filesystem isolation. The selected paths do not constrain the CLI. AISC cannot cancel the external session after dispatch. This design trusts processes running under your local macOS account.

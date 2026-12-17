@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { FolderOpen, Copy } from 'lucide-react'
+import { FolderOpen, Copy, Terminal } from 'lucide-react'
 import { write } from '../services/workspace'
 import type { Task } from '../services/tasks'
 import type { Project } from '../services/projects'
@@ -91,7 +91,7 @@ export function ProjectFiles({id,token}:{id:string,token:string}) {
 }
 
 export type Selection = {targets:string[], revision:number}
-export function FileTask({task,project,start,disabled}:{task:Task,project?:Project,start:(s:Selection)=>void,disabled:boolean}) {
+export function FileTask({task,project,start,disabled,token}:{token:string,task:Task,project?:Project,start:(s:Selection)=>void,disabled:boolean}) {
   const [open,toggle]=useState(false)
   const [chosen,choose]=useState<string[]>([])
   const [added,add]=useState('')
@@ -109,8 +109,16 @@ export function FileTask({task,project,start,disabled}:{task:Task,project?:Proje
     targets.length?'Target files: '+targets.join(', '):'Identify the relevant files first.',
     'Review the project and propose a plan. Preserve existing edits. Ask before modifying files, running commands or contacting external services. Report changed files and tests.'
   ].filter(Boolean).join('\n')
+  const launch=useMutation({
+    mutationFn: async () => {
+      const hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(prompt))
+      const digest = Array.from(new Uint8Array(hash), b=>b.toString(16).padStart(2,'0')).join('')
+      await write('tasks/'+task.id+'/terminal',token,{provider,targets,version:task.version,digest})
+      return provider
+    },
+  })
   return <details onToggle={e=>toggle(e.currentTarget.open)} className="mt-4 text-sm">
-    <summary className="cursor-pointer font-medium text-indigo-700">Work on project files · Manual CLI handoff</summary>
+    <summary className="cursor-pointer font-medium text-indigo-700">Work on project files · Open Codex or Claude Code</summary>
     {open && <div className="mt-3 grid gap-3 bg-slate-50 p-4 rounded-xl">
       {data.isError && <p role="alert">Could not load project files.</p>}
       {data.data?.revision ? <>
@@ -127,13 +135,26 @@ export function FileTask({task,project,start,disabled}:{task:Task,project?:Proje
         <button className="primary justify-self-start" disabled={disabled||!valid||!task.local_enabled}
           onClick={()=>start({targets,revision:data.data!.revision})}>Run on selected files</button>
       </> : <p>Import files under Projects → Local project files to run locally.</p>}
-      <label>Manual prompt for<select value={provider} onChange={e=>select(e.target.value)}><option>Codex</option><option>Claude Code</option></select></label>
-      <p>In your own terminal open the intended project and launch <code>{provider==='Codex'?'codex':'claude'}</code>. Review the prompt before pasting. AISC sends nothing to a provider.</p>
-      {employee ? <><textarea aria-label="Prompt preview" rows={7} readOnly value={prompt}/>
+      <div className="mt-2 border-t border-slate-200 pt-4">
+        <h3 className="simulation-title flex items-center gap-2"><Terminal size={17}/> Open in Terminal</h3>
+        <p className="mt-2">Choose the real project folder in Finder. The CLI can access more than your imported files. Check the folder and prompt in Terminal, then type <b>SEND</b> within five minutes or press Return to cancel.</p>
+      </div>
+      <label>CLI for {task.employee_name}<select value={provider} disabled={launch.isPending} onChange={e=>{select(e.target.value);launch.reset();setStatus('')}}><option>Codex</option><option>Claude Code</option></select></label>
+      <p>{provider==='Codex'?'Codex starts read-only.':'Claude Code starts in plan mode.'} Your CLI account and usage limits apply. Stop the session in Terminal. AISC emergency stop cannot end an external session.</p>
+      {employee && project ? <><textarea aria-label="Prompt preview" rows={7} readOnly value={prompt}/>
+        <div className="flex flex-wrap gap-2">
+          <button className="primary" disabled={disabled || launch.isPending || (!!targets.length && !valid)}
+            onClick={()=>{setStatus('');launch.mutate()}}>
+            <Terminal size={16}/>{launch.isPending?'Opening Terminal…':'Open '+provider+' for approval'}
+          </button>
         <button className="justify-self-start" onClick={async()=>{
           try {await navigator.clipboard.writeText(prompt);setStatus('Copied to clipboard.')}
           catch {setStatus('Select the preview and copy manually.')}
-        }}><Copy size={15}/>Copy prompt</button>{status && <p role="status">{status}</p>}</> : <p>Loading employee details…</p>}
+        }}><Copy size={15}/>Copy prompt</button>
+        </div>
+        {launch.isSuccess && <p role="status">Requested {launch.data} in Terminal. Check Terminal for approval or cancellation.</p>}
+        {launch.error && <p role="alert">{launch.error.message}</p>}
+        {status && <p role="status">{status}</p>}</> : <p>Loading employee details…</p>}
     </div>}
   </details>
 }

@@ -97,3 +97,10 @@ POST /api/v1/executions/{id}/review locks the task and attempt and verifies vers
 Revision 0011 adds project_files with a baseline, working copy and increasing revision. GET /api/v1/projects/{id}/files exposes a manifest. PUT imports selected text using optimistic concurrency. The worker never resolves a project path on the host. Local planning uses a bounded file list. A local-project request includes the expected revision and one to five target paths. The attempt freezes those inputs, the names of imported files, and excerpts from up to four related files. Each generation uses a fresh container and can see snippets of earlier outputs.
 
 The checker parses virtual JS and TS files and JSON. A separate Python container parses Python ASTs and rejects duplicate top-level definitions. No project configuration, custom scripts or imports run. Changes.json stores proposed file contents. The review endpoint locks the project copy and rejects stale results or paths outside the selected set. The execution patch compares against that attempt's inputs. GET /api/v1/projects/{id}/files/patch compares all accepted changes against the last import. Both use sorted paths. Reviews never modify the original directory.
+
+
+## Interactive macOS handoff
+
+POST /api/v1/tasks/{id}/terminal accepts a task version, provider enum, relative target hints and browser prompt digest. It accepts no shell command, project directory, executable path or free-form prompt. HTTP 202 means Terminal was requested. It does not mean approval, provider submission or completion. No database connection stays open while waiting for input. One in-memory request per single-process API can await approval. Restarting the API invalidates it.
+
+The Terminal helper uses a native folder picker for each request. It displays the exact server-built prompt, CLI and canonical path and requires explicit confirmation. The server validates current state before granting the handoff. The helper replaces itself with the interactive CLI. This is separate from the durable worker queue, local run caps, synthetic Codex mock and artifact review pipeline.

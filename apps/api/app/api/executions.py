@@ -7,6 +7,7 @@ from fastapi import APIRouter, Depends, HTTPException, Response
 from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 
+from app import terminal
 from app.api.dependencies import DB, require_local_write
 from app.executions import (
     ACTIVE,
@@ -149,3 +150,14 @@ def cancel(execution_id: UUID, db: DB) -> ExecutionView:
         stop(run, "cancelled")
         db.flush()
         return ExecutionView.from_run(run)
+
+
+@router.post("/tasks/{task_id}/terminal", status_code=202)
+def terminal_handoff(task_id: UUID, data: terminal.Request, db: DB):
+    try:
+        with db.begin():
+            preview = terminal.verify(db, task_id, data)
+        terminal.launch(task_id, data, preview)
+    except Conflict as exc:
+        raise HTTPException(409, str(exc)) from exc
+    return {"status": "awaiting_terminal_approval"}

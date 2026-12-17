@@ -15,5 +15,6 @@
 | Local team workflow | Implemented | Plan, delegate, check, request revisions and approve sequential handoffs |
 | Local operations | Implemented | Activity, pending reviews, daily limits, history and single-file source and patch export |
 | Local projects | Implemented | Selected folder import, multi-file offline edits, review, cumulative patch and manual CLI prompts |
+| macOS Terminal handoff | Implemented | One approved prompt to a user-controlled Codex or Claude Code session |
 
-Hosted inference, direct repository access, arbitrary commands, CI, GitHub publication, parallel teams and AWS deployment remain outside this release. See PROJECT_SPEC.md for future requirements. No paid calls are authorized.
+Worker-managed hosted inference, direct worker repository access, arbitrary commands, CI, GitHub publication, parallel teams and AWS deployment remain outside this release. See PROJECT_SPEC.md for future requirements. No paid calls are authorized.

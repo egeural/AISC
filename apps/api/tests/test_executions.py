@@ -478,3 +478,48 @@ async def test_project_review(client, pending, assignment, connection, stale):
     )
     assert approval.status_code == (409 if stale else 200)
     assert (await client.get(project + "/patch")).text == ("" if stale else diff)
+
+
+async def test_terminal_requires_matching_task_and_confirmation(
+    client, pending, connection, monkeypatch
+):
+    import hashlib
+    from unittest.mock import Mock
+    from uuid import UUID
+
+    from app import terminal
+    from app.employees import Employee
+    from app.projects import Project
+    from app.tasks import Task
+
+    with Session(connection, join_transaction_mode="create_savepoint") as db:
+        task = db.get(Task, UUID(pending.split("/")[-1]))
+        prompt = terminal.build_prompt(
+            db.get(Project, task.project_id),
+            db.get(Employee, task.employee_id),
+            task,
+            [],
+        )
+    launch = Mock()
+    monkeypatch.setattr(terminal, "launch", launch)
+    url = pending + "/terminal"
+    data = {
+        "version": 1,
+        "targets": [],
+        "digest": hashlib.sha256(prompt.encode()).hexdigest(),
+        "provider": "Codex",
+    }
+    assert (
+        await client.post(url, json=data, headers={"x-aisc-csrf": ""})
+    ).status_code == 403
+    for field, value in [("provider", "sh"), ("path", "/tmp"), ("prompt", "fake")]:
+        assert (await client.post(url, json=data | {field: value})).status_code == 422
+    for field, value in [("version", 2), ("targets", ["../etc"]), ("digest", "0" * 64)]:
+        assert (await client.post(url, json=data | {field: value})).status_code == 409
+    launch.assert_not_called()
+    response = await client.post(url, json=data)
+    assert response.status_code == 202 and "Build UI" not in response.text
+    assert launch.call_args.args[2]["prompt"] == prompt
+    await client.post("/api/v1/execution-control/stop")
+    assert (await client.post(url, json=data)).status_code == 409
+    launch.assert_called_once()

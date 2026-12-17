@@ -23,7 +23,7 @@ export function Operations({reviews = false}: {reviews?: boolean}) {
       </div>
       <div className="flex flex-wrap gap-3 items-center justify-between mb-6 text-sm">
         <p>¹ Latest attempt on pending tasks</p>
-        <Link to="/settings"><Cpu size={16}/>{data.today} / {data.daily_limit} local runs today · $0 provider spend</Link>
+        <Link to="/settings"><Cpu size={16}/>{data.today} / {data.daily_limit} local runs today · CLI usage excluded</Link>
       </div>
       <h2 className="mb-3">Recent task activity</h2>
     </>}
@@ -81,13 +81,13 @@ export function Settings() {
         </form>}
       </section>
       <section className="panel editor">
-        <h2>Execution safeguards</h2>
+        <h2>Local worker safeguards</h2>
         <ul className="grid gap-4 my-5">
           <li>One execution at a time · two manual retries</li>
           <li>180 seconds for local AI · 30 seconds for simulations</li>
           <li>No outbound network or repository mounts</li>
           <li>Generated source is checked without running it</li>
-          <li>Provider billing, GitHub and deployment disabled</li>
+          <li>External Terminal sessions have separate access and billing</li>
         </ul>
         <Link to="/tasks">Open emergency controls →</Link>
       </section>
