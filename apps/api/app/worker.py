@@ -30,7 +30,8 @@ from app.isolation import (
     reconcile,
     supervised,
 )
-from app.runtimes import CODEX, RUNTIMES, TOKENS
+from app.local_runtime import generate
+from app.runtimes import LOCAL,CODEX, RUNTIMES, TOKENS
 from app.tasks import Task, eligible_member
 
 SCHEDULER_LOCK = 0x41495343
@@ -63,6 +64,9 @@ def check_run(db: Session, task: Task, run: Execution, now):
         db, task.project_id, task.employee_id
     ):
         stop(run, "ineligible")
+        return False
+    if run.snapshot["runtime"] in LOCAL and not db.get(Employee,task.employee_id).local_enabled:
+        stop(run,"local_disabled")
         return False
     if run.snapshot["runtime"] == CODEX:
         employee = db.get(Employee, task.employee_id)
@@ -105,10 +109,14 @@ def tick(db: Session):
     if run.status == "queued":
         run.status = "running"
         run.started_at = now
-        run.deadline_at = now + DURATION
+        run.deadline_at = now + (timedelta(seconds=180) if run.snapshot["runtime"] in LOCAL else DURATION)
         run.worker_id = WORKER
         run.heartbeat_at = now
         if isolated:
+            if run.snapshot["runtime"] in LOCAL:
+                run.record("local.claimed","Generating with Qwen2.5 Coder 1.5B in offline Docker.")
+                if run.snapshot.get("handoff"): run.record("handoff.loaded","Loaded approved predecessor artifact.")
+                return run.id,"local.claimed"
             if run.snapshot["runtime"] == CODEX:
                 run.record(
                     "codex.claimed",
@@ -133,7 +141,7 @@ def tick(db: Session):
     return run.id, kind
 
 
-def heartbeat(execution_id: UUID, *, grant=False, counts=None) -> bool:
+def heartbeat(execution_id: UUID, *, grant=False, counts=None, event=None) -> bool:
     with Session(engine) as db, db.begin():
         switch = control(db)
         task, run = locked_pair(db, execution_id)
@@ -143,6 +151,7 @@ def heartbeat(execution_id: UUID, *, grant=False, counts=None) -> bool:
             return False
         if not check_run(db, task, run, now):
             return False
+        if event: run.record(*event)
         if grant or counts is not None:
             usage = run.usage
             if run.snapshot["runtime"] != CODEX or usage.state != (
@@ -199,11 +208,15 @@ def complete(
             task.version += 1
         return
     run.artifact = Artifact(
-        filename=FILENAME,
+        filename={"local-plan":"Plan.json","local-coder":"Component.tsx"}.get(run.snapshot["runtime"],FILENAME),
         size_bytes=len(output),
         sha256=checksum(output),
         content=output.decode(),
     )
+    if run.snapshot["runtime"] in LOCAL:
+        run.record("artifact.created",f"Saved {run.artifact.filename} for review.")
+        run.finish("succeeded","Checks passed. Waiting for human review.")
+        return
     run.record("artifact.created", "Verified and saved WorkoutSummary.tsx.")
     message = (
         "Offline Codex returned the fixed sample."
@@ -236,12 +249,10 @@ def process_isolated(execution_id: UUID, launch: bool):
                     lambda counts: heartbeat(execution_id, counts=counts),
                 )
 
-            output = supervised(
-                execution_id,
-                WORKER,
-                pulse,
-                adapter if snapshot["runtime"] == CODEX else None,
-            )
+            if snapshot["runtime"] in LOCAL:
+                output=generate(execution_id,WORKER,snapshot,pulse,lambda event:heartbeat(execution_id,event=event))
+            else:
+                output = supervised(execution_id,WORKER,pulse,adapter if snapshot["runtime"] == CODEX else None)
     except IsolationError as exc:
         error = str(exc)
     except OSError:
@@ -298,7 +309,7 @@ def main():
                 result = tick(db)
             if result:
                 logging.info("execution_id=%s event=%s", *result)
-                if result[1] in ("fixture.claimed", "codex.claimed", "cleanup"):
+                if result[1] in ("fixture.claimed", "codex.claimed","local.claimed", "cleanup"):
                     process_isolated(result[0], result[1] != "cleanup")
         except SQLAlchemyError:
             logging.warning("event=worker.database_error")

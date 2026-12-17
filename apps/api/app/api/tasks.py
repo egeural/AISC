@@ -62,6 +62,10 @@ def lock_task(db: DB, task_id: UUID, version: int) -> Task:
 @router.post("", status_code=201)
 def create(data: CreateTask, db: DB) -> TaskView:
     with db.begin():
+        if data.depends_on:
+            parent=db.get(Task,data.depends_on)
+            if not parent or parent.project_id!=data.project_id or parent.status in ("cancelled","cancelling") or data.source is not None:
+                raise HTTPException(409,"Choose an available predecessor in this project or import one file.")
         return save(db, Task(**data.model_dump()))
 
 

@@ -15,6 +15,7 @@ class Employee(Base):
     __tablename__ = "employees"
 
     id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    local_enabled: Mapped[bool]=mapped_column(server_default="true")
     offline_token_limit: Mapped[int] = mapped_column(server_default="0")
     name: Mapped[str] = mapped_column(String(100))
     role: Mapped[str] = mapped_column(String(120))
@@ -52,6 +53,7 @@ OfflineLimit = Annotated[int, Field(strict=True, ge=0, le=1000000)]
 
 
 class CreateEmployee(Input):
+    local_enabled: bool=Field(default=True,strict=True)
     offline_token_limit: OfflineLimit = 0
     name: Name
     role: Role
@@ -60,6 +62,7 @@ class CreateEmployee(Input):
 
 
 class EditEmployee(Input):
+    local_enabled: bool|None=Field(default=None,strict=True)
     offline_token_limit: OfflineLimit | None = None
     version: int = Field(strict=True, ge=1)
     name: Name | None = None

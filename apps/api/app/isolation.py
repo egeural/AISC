@@ -26,8 +26,10 @@ class IsolationError(Exception):
     """Only static, safe descriptions may reach the event stream."""
 
 
-def create_args(execution_id: UUID, owner: UUID, codex=False) -> list[str]:
+def create_args(execution_id: UUID, owner: UUID, codex=False,stage=None) -> list[str]:
     space = "32m" if codex else "1m"
+    memory="3g" if stage=="generate" else "512m" if codex or stage else "64m"
+    cpu="4" if stage=="generate" else "1" if codex or stage else "0.5"
     args = [
         "create",
         "--rm",
@@ -44,9 +46,7 @@ def create_args(execution_id: UUID, owner: UUID, codex=False) -> list[str]:
         "--read-only",
         "--cap-drop=ALL",
         "--security-opt=no-new-privileges",
-        "--memory=512m" if codex else "--memory=64m",
-        "--memory-swap=512m" if codex else "--memory-swap=64m",
-        "--cpus=1" if codex else "--cpus=0.5",
+        f"--memory={memory}",f"--memory-swap={memory}",f"--cpus={cpu}",
         "--pids-limit=96" if codex else "--pids-limit=32",
         "--log-driver=none",
         f"--tmpfs=/workspace:rw,noexec,nosuid,nodev,size={space},"
@@ -56,6 +56,8 @@ def create_args(execution_id: UUID, owner: UUID, codex=False) -> list[str]:
     # Docker client configuration can otherwise inject authenticated proxy URLs.
     for key in ("http_proxy", "https_proxy", "ftp_proxy", "all_proxy", "no_proxy"):
         args.extend(["--env", key + "=", "--env", key.upper() + "="])
+    if stage:
+        return [*args,{"generate":"aisc-local:1","check":"aisc-check:1"}[stage]]
     if codex:
         return [
             *args,
@@ -107,7 +109,7 @@ def reconcile(execution_id: UUID, owner: UUID | None) -> bool:
         return False
 
 
-def supervised(execution_id: UUID, owner: UUID, heartbeat, exchange=None) -> bytes:
+def supervised(execution_id: UUID, owner: UUID, heartbeat, exchange=None, *, stage=None, payload=None) -> bytes:
     """Create first, then fence the start by the immutable container ID."""
     template = FIXTURE.read_bytes()
     expected = template.replace(b"__COMPONENT__", b"WorkoutSummary")
@@ -115,7 +117,7 @@ def supervised(execution_id: UUID, owner: UUID, heartbeat, exchange=None) -> byt
         raise IsolationError("invalid_output")
     if not heartbeat():
         raise IsolationError("worker_lost")
-    cid = docker(*create_args(execution_id, owner, exchange is not None))
+    cid = docker(*create_args(execution_id, owner, exchange is not None, stage))
     if not cid or owned(execution_id, owner) != cid or not heartbeat():
         raise IsolationError("worker_lost")
     with subprocess.Popen(
@@ -125,7 +127,7 @@ def supervised(execution_id: UUID, owner: UUID, heartbeat, exchange=None) -> byt
         stderr=subprocess.DEVNULL,
     ) as process:
         try:
-            data = template
+            data = payload if stage else template
             if exchange:
                 output = exchange(process)
                 try:
@@ -148,6 +150,8 @@ def supervised(execution_id: UUID, owner: UUID, heartbeat, exchange=None) -> byt
                 process.wait()
     if process.returncode:
         raise IsolationError("runtime_error")
+    if stage:
+        return output
     if output != expected:
         raise IsolationError("invalid_output")
     return output

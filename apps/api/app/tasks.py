@@ -3,7 +3,7 @@ from typing import Annotated, Literal
 from uuid import UUID, uuid4
 
 from pydantic import Field, field_validator
-from sqlalchemy import ARRAY, DateTime, ForeignKey, String, func, select
+from sqlalchemy import ARRAY, DateTime, ForeignKey, String, Text, func, select
 from sqlalchemy.orm import Mapped, Session, mapped_column
 
 from app.employees import Base, Employee, Input
@@ -16,6 +16,8 @@ class Task(Base):
     id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
     project_id: Mapped[UUID] = mapped_column(ForeignKey("projects.id"), index=True)
     employee_id: Mapped[UUID] = mapped_column(ForeignKey("employees.id"))
+    depends_on: Mapped[UUID|None]=mapped_column(ForeignKey("tasks.id"))
+    source: Mapped[str|None]=mapped_column(Text)
     title: Mapped[str] = mapped_column(String(160))
     description: Mapped[str] = mapped_column(String(8000))
     acceptance_criteria: Mapped[list[str]] = mapped_column(ARRAY(String(500)))
@@ -46,6 +48,8 @@ class TaskFields(Input):
 
 
 class CreateTask(TaskFields):
+    depends_on: UUID|None=None
+    source: str|None=Field(default=None,max_length=4000)
     project_id: UUID
     status: Literal["draft", "pending"] = "draft"
 
@@ -59,13 +63,16 @@ class EditDraft(TaskFields, Revision):
 
 
 class TaskView(TaskFields):
+    depends_on: UUID|None
+    has_source: bool
+    local_enabled: bool
     id: UUID
     project_id: UUID
     project_name: str
     employee_name: str
     offline_token_limit: int
     eligible: bool
-    status: Literal["draft", "pending", "cancelling", "cancelled"]
+    status: Literal["draft", "pending", "cancelling", "cancelled","completed"]
     version: int
     created_at: datetime
     updated_at: datetime
@@ -75,7 +82,7 @@ def task_query():
     # Keep tasks visible even when the original assignment no longer exists.
     return (
         select(
-            Task.__table__,
+            *[c for c in Task.__table__.c if c.name!="source"],Task.source.is_not(None).label("has_source"), Employee.local_enabled,
             Project.name.label("project_name"),
             Employee.name.label("employee_name"),
             Employee.offline_token_limit,
