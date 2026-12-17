@@ -19,7 +19,7 @@ from sqlalchemy.orm import Mapped, Session, mapped_column, relationship
 
 from app.employees import Base, Employee, EmployeeView
 from app.project_files import capture
-from app.projects import Project
+from app.projects import Project, ProjectFiles
 from app.runtimes import LOCAL, RUNTIMES, TOKENS
 from app.tasks import Task, eligible_member
 
@@ -370,6 +370,10 @@ def enqueue(
                 if retries == 1
                 else "Start over with the smallest possible valid solution."
             )
+    if runtime == "local-plan":
+        row = db.get(ProjectFiles, task.project_id)
+        if row:
+            run.snapshot["manifest"] = ", ".join(sorted(row.files))[:1200]
     if runtime == "local-project":
         try:
             run.snapshot["copy"] = capture(db, task, targets or [], file_revision)

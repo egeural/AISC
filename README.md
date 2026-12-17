@@ -1,6 +1,6 @@
 # AISC
 
-AISC runs a small team of local AI employees on your computer. The supported deliverable is one React TypeScript component. A local model generates source and plans, a separate compiler checks each component, and you decide whether to accept the result. No provider login, API key or cloud service is required.
+AISC runs a small team of local AI employees on your computer. Employees can edit selected project files together or generate a standalone React component. A local model generates source and plans, a separate compiler checks each component, and you decide whether to accept the result. No provider login, API key or cloud service is required.
 
 ## Run the local product
 
@@ -24,6 +24,18 @@ The build downloads an approximately 1.12 GB [Qwen2.5 Coder 1.5B Instruct model]
 
 The diagnostic paths below are optional. Offline Codex always uses a synthetic response.
 
+## Local projects and manual CLI handoff
+
+After updating an earlier install, stop the old processes, rerun `sh scripts/build-local.sh` for the updated checkers, then `sh scripts/start-local.sh`.
+
+1. Open **Projects → Local project files → Choose folder**. Review the eligible list. Check only the files you want stored locally and click **Import selected files**. The browser does not give the API a host path. Exclude credentials and confidential data.
+2. Open a pending assignment in **Tasks → Work on project files**. Select existing targets or add new relative paths, one per line. Click **Run on selected files**. The local model receives bounded snippets and generates one file at a time. The 180-second limit covers the whole attempt.
+3. Inspect **Reviews → Review project patch**. The attempt patch is available before approval for testing on a separate working copy. Confirm the criteria or request a revision. Approval updates the stored project copy only. A stale result must be regenerated if the copy changed.
+4. Download the cumulative approved patch under **Projects → Local project files**. Use `git apply --check project.patch` from your own project root before considering application. Reimport after updating the original files. Replacing the stored copy resets the cumulative diff. Old execution artifacts and snapshots remain in the local database.
+5. To use a personal CLI manually, choose **Codex** or **Claude Code** under the task, review the preview and copy the prompt. Launch the official CLI yourself in the intended directory. Confirm account and billing settings before pasting. The prompt contains project and employee instructions, criteria and selected paths. It does not include file bodies. CLI activity and billing are outside AISC. No automatic provider submission, credential sharing or result synchronization occurs.
+
+Supported project inputs are UTF-8 JS, JSX, MJS, CJS, TS, TSX, Python, JSON, HTML, CSS and Markdown. Use simple relative paths with letters, digits, dots, underscores and hyphens. Up to 500 files, 64 KiB per file and 4 MiB total. The small model edits up to five files per run with a 4,000-byte input limit per target. Larger files are context only. Project mode checks syntax for JS/TS, Python and JSON and applies basic file checks for the rest. It does not run project code, dependency installs or test suites.
+
 ## Offline Codex
 
 Build the dedicated image from the repository root. Initial setup downloads public Node and npm packages. Rebuild after adapter changes. No host Codex installation, login, API key or inference subscription is needed.
@@ -32,7 +44,7 @@ Build the dedicated image from the repository root. Initial setup downloads publ
 docker build -t aisc-codex:0.178.0 infrastructure/docker/codex
 ```
 
-1. Follow [Start or restart](#start-or-restart) below, including migrations through 0010.
+1. Follow [Start or restart](#start-or-restart) below, including migrations through 0011.
 2. In [Employees](http://127.0.0.1:5173/employees), set **Offline Codex token limit** to 160 for one attempt or 320 for two. Zero disables it by default. This cumulative allowance spans all projects for that employee.
 3. Assign the employee to a project and submit a pending task. Choose **Run offline Codex** in Tasks. The CLI sends one request to its private mock. There is no live model or charge.
 4. Verify **Synthetic usage** shows 120 input tokens (20 cached) and 40 output tokens. Open **View source** and reload to verify history. The only accepted output is the bundled WorkoutSummary.tsx sample. Task requirements stay pending.
@@ -51,7 +63,7 @@ On [Tasks](http://127.0.0.1:5173/tasks), check the worker heartbeat before start
 - Local model runs have 180 seconds from claim. Other runs have 30 seconds. A lost isolated worker heartbeat expires after 10 seconds. Once a worker is available, it reconciles the old container and records the outcome. A simulation can resume from its checkpoint within its deadline.
 - Review the failure reason before retrying. An eligible failure allows up to two manual retries per task and runtime, each recorded separately. No automatic retry launches. An invalid artifact requires review.
 
-Before upgrading an older checkout, let active work finish and stop the old API and workers. Apply migrations through 0010 before restarting all services. Use a single trusted local Docker context throughout.
+Before upgrading an older checkout, let active work finish and stop the old API and workers. Apply migrations through 0011 before restarting all services. Use a single trusted local Docker context throughout.
 
 ## Isolated execution
 
@@ -91,7 +103,7 @@ After starting both servers, open [Employees](http://127.0.0.1:5173/employees) u
 
 **Disable** and **Enable** are reversible. Save edits before changing status. **Archive** requires confirmation and permanently locks the record. Open **Archived** to inspect it. A version conflict leaves the draft visible. Copy any changes you need before refreshing.
 
-For an existing checkout, use the restart instructions below to apply migrations through 0010 and restart both servers. Build the offline image if using Codex.
+For an existing checkout, use the restart instructions below to apply migrations through 0011 and restart both servers. Build the offline image if using Codex.
 
 ## Local setup
 

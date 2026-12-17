@@ -14,5 +14,6 @@
 | 8C. First AI Employee | Local implementation | CPU inference produces a component checked in a second container |
 | Local team workflow | Implemented | Plan, delegate, check, request revisions and approve sequential handoffs |
 | Local operations | Implemented | Activity, pending reviews, daily limits, history and single-file source and patch export |
+| Local projects | Implemented | Selected folder import, multi-file offline edits, review, cumulative patch and manual CLI prompts |
 
-The local product targets single-component tasks. Hosted inference, direct repository access, arbitrary commands, CI, GitHub publication, parallel teams and AWS deployment remain outside this release. See PROJECT_SPEC.md for future requirements. No paid calls are authorized.
+Hosted inference, direct repository access, arbitrary commands, CI, GitHub publication, parallel teams and AWS deployment remain outside this release. See PROJECT_SPEC.md for future requirements. No paid calls are authorized.

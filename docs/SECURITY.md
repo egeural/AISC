@@ -29,3 +29,9 @@ The Linux sandbox diagnostic (`codex sandbox linux /bin/true`) failed to create 
 The local path uses a pinned llama.cpp image and checksum-verified GGUF weights. Generation runs as UID 65534 with a 3 GiB memory limit, four CPUs, 32 processes, no network, a read-only root and a 1 MiB noexec temporary workspace. A fixed launcher reads stdin. The model has no shell, tools, credentials or host files. Compilation uses a separate container with one CPU and 512 MiB. Both stages use the existing ownership, cleanup and cancellation checks. Trust the local Docker administrator and rebuild the local images from reviewed inputs.
 
 All local employee permissions initially allow explicit local runs. Disable this per profile as needed. Pasted source, snapshots, reviewer feedback and generated artifacts are stored in plaintext. Never submit credentials. Model output is untrusted even after type checking and approval. Source and patches are inert downloads. Inspect them before applying or running them. The product has no user login and must remain on loopback.
+
+## Folder selection and manual handoff
+
+The browser enumerates the folder explicitly chosen by the user. Only checked eligible files are read for import. The server revalidates paths, sizes and common credential patterns. These filters cannot detect all secrets. Inspect every selection. The baseline, working copy, historical prompts, source excerpts and artifacts persist locally in plaintext. Patches may include removed lines from the imported source. Inspect them before sharing.
+
+The CLI selector formats text in the browser. Copying a prompt replaces clipboard contents. No CLI is invoked and no provider is contacted. Once you paste into a separate tool, its permissions, login, usage and network policy apply independently. Never paste subscription credentials into AISC.

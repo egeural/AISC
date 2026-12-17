@@ -86,7 +86,7 @@ def capture(db, task, paths, revision):
 
 def patch_text(before, after):
     result = []
-    for path, code in after.items():
+    for path, code in sorted(after.items()):
         if not allowed(path):
             raise ValueError("Invalid file path.")
         if before.get(path) == code:

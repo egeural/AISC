@@ -101,7 +101,7 @@ export function FileTask({task,project,start,disabled}:{task:Task,project?:Proje
   const team=useQuery({queryKey:['employees'],queryFn:directory,enabled:open,retry:false})
   const employee=team.data?.employees.find(e=>e.id===task.employee_id)
   const targets=[...chosen,...added.split('\n').map(s=>s.trim()).filter(Boolean)]
-  const valid=targets.length>0 && targets.length<=5 && new Set(targets.map(p=>p.toLowerCase())).size===targets.length && targets.every(allowedPath)
+  const valid=!added.split('\n').some(line=>data.data?.files.some(f=>f.path.toLowerCase()===line.trim().toLowerCase())) && targets.length>0 && targets.length<=5 && new Set(targets.map(p=>p.toLowerCase())).size===targets.length && targets.every(allowedPath)
   const prompt=[
     'Project: '+task.project_name,project?.objective,
     'Employee: '+task.employee_name+' · '+(employee?.role??''),employee?.personality,employee?.instructions,
@@ -123,6 +123,7 @@ export function FileTask({task,project,start,disabled}:{task:Task,project?:Proje
           </label>)}
         </div>
         <label>New file paths (one per line)<textarea rows={2} value={added} onChange={e=>add(e.target.value)} placeholder="src/utils.ts"/></label>
+        {!!targets.length && !valid && <p role="alert">Choose up to five unique paths. Use checkboxes for existing files. New paths must be supported relative source files.</p>}
         <button className="primary justify-self-start" disabled={disabled||!valid||!task.local_enabled}
           onClick={()=>start({targets,revision:data.data!.revision})}>Run on selected files</button>
       </> : <p>Import files under Projects → Local project files to run locally.</p>}

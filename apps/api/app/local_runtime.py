@@ -20,7 +20,13 @@ def prompt(snapshot):
         "Use explicit prop types, JSX, default export and only React. "
         "No external dependencies or explanation."
     )
+    if plan and snapshot.get("manifest"):
+        instruction = (
+            "Write three numbered steps for engineers to implement the task "
+            "in this project. Name relevant files. One sentence per step. No code."
+        )
     context = {
+        "Project paths": snapshot.get("manifest", ""),
         "Role": profile["role"],
         "Style": profile["personality"][:200],
         "Instructions": profile["instructions"][:600],
