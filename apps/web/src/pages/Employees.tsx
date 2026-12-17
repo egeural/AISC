@@ -34,6 +34,7 @@ function Editor({ employee, token, close }: {
     const read = (key: string) => String(fields.get(key) ?? '').trim()
     const limit = Number(read('offline_token_limit'))
     save.mutate({
+      local_enabled: fields.has('local_enabled'),
       ...(employee || limit ? { offline_token_limit: limit } : {}),
       name: read('name'), role: read('role'),
       instructions: read('instructions'), personality: read('personality'),
@@ -61,6 +62,10 @@ function Editor({ employee, token, close }: {
           <textarea name="instructions" rows={6} required maxLength={12000}
             placeholder="Describe responsibilities and working guidelines. Leave out credentials."
             readOnly={archived} defaultValue={employee?.instructions} />
+        </label>
+        <label className="team-choice">
+          <input type="checkbox" name="local_enabled" disabled={archived} defaultChecked={employee?.local_enabled ?? true}/>
+          Allow local AI planning and React generation · Qwen2.5 Coder
         </label>
         <label>Offline Codex token limit
           <input name="offline_token_limit" type="number" min={0} max={1000000} required

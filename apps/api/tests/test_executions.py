@@ -322,3 +322,103 @@ async def test_offline_revocation(
         "deadline": "timed_out",
         "limit": "failed",
     }.get(scenario, "cancelled")
+
+
+async def test_local_review_and_limit(client, pending, connection, assignment):
+    path = pending + "/executions"
+    settings = "/api/v1/workspace"
+    data = {"runtime": "local-coder", "version": 1}
+    assert (
+        await client.put(settings, json={"daily_limit": 1, "previous": 30})
+    ).status_code == 200
+    assert (
+        await client.put(settings, json={"daily_limit": 0, "previous": 30})
+    ).status_code == 409
+    assert (await client.post(path, json=data)).status_code == 202
+    eid, kind = step(connection)
+    assert kind == "local.claimed"
+    finish(connection, eid)
+    state = (await client.get(settings)).json()
+    assert state["reviews"] == 1 and state["today"] == 1
+    assert (await client.post(path, json={**data, "version": 2})).status_code == 409
+    url = f"/api/v1/executions/{eid}/review"
+    assert (
+        await client.post(url, json={"decision": "accept", "checks": [0]})
+    ).status_code == 422
+    assert (await client.post(url, json={"decision": "revise"})).status_code == 422
+    assert (
+        await client.post(url, json={"decision": "revise", "note": "Add title"})
+    ).status_code == 200
+    assert (
+        await client.post(url, json={"decision": "accept", "checks": [0, 1]})
+    ).status_code == 409
+    assert (await client.post(path, json={**data, "version": 3})).status_code == 409
+    await client.put(settings, json={"daily_limit": 2, "previous": 1})
+    assert (await client.post(path, json={**data, "version": 3})).status_code == 202
+    eid, _ = step(connection)
+    snap = connection.scalar(
+        text("SELECT snapshot FROM pg_temp.executions WHERE attempt=2")
+    )
+    assert snap["feedback"] == "Add title"
+    finish(connection, eid)
+    url = f"/api/v1/executions/{eid}"
+    assert (await client.get(url + "/patch")).status_code == 200
+    ok = {"decision": "accept", "checks": [0, 1]}
+    assert (
+        await client.post(url + "/review", json=ok, headers={"x-aisc-csrf": ""})
+    ).status_code == 403
+    assert (await client.post(url + "/review", json=ok)).status_code == 200
+    assert (await client.get(pending)).json()["status"] == "completed"
+    assert (await client.post(path, json={**data, "version": 5})).status_code == 409
+
+
+async def test_local_assignment_and_handoff(client, pending, connection, assignment):
+    from uuid import uuid4
+
+    path = pending + "/executions"
+    data = {"version": 1, "runtime": "local-plan"}
+    assert (await client.post(path, json=data)).status_code == 202
+    eid, _ = step(connection)
+    with (
+        Session(connection, join_transaction_mode="create_savepoint") as db,
+        db.begin(),
+    ):
+        complete(
+            db, eid, b'["First step","Second step"]', None, removed=True, owner=WORKER
+        )
+    url = f"/api/v1/executions/{eid}/review"
+    alex = assignment["employee_id"]
+    accept = {"decision": "accept", "checks": [0, 1]}
+    assert (
+        await client.post(url, json={**accept, "assignments": [alex, str(uuid4())]})
+    ).status_code == 409
+    assert (
+        await client.post(url, json={**accept, "assignments": [alex, alex]})
+    ).status_code == 200
+    assert (await client.get(pending)).json()["status"] == "planned"
+    rows = (
+        await client.get(tasks, params={"project_id": assignment["project_id"]})
+    ).json()
+    assert len(rows) == 3
+    first = next(t for t in rows if t["title"] == "First step")
+    second = next(t for t in rows if t["depends_on"] == first["id"])
+    data["runtime"] = "local-coder"
+    blocked = tasks + "/" + second["id"] + "/executions"
+    assert (await client.post(blocked, json=data)).status_code == 409
+    assert (
+        await client.post(tasks + "/" + first["id"] + "/executions", json=data)
+    ).status_code == 202
+    eid, _ = step(connection)
+    finish(connection, eid)
+    assert (
+        await client.post(
+            f"/api/v1/executions/{eid}/review",
+            json={"decision": "accept", "checks": [0]},
+        )
+    ).status_code == 200
+    assert (await client.post(blocked, json=data)).status_code == 202
+    await client.patch(
+        "/api/v1/employees/" + alex, json={"version": 1, "local_enabled": False}
+    )
+    assert step(connection)[1] == "execution.failed"
+    assert (await client.get(blocked)).json()[0]["failure_code"] == "local_disabled"

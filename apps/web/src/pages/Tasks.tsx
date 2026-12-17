@@ -9,6 +9,7 @@ import { listProjects, type Project } from '../services/projects'
 import { changeTask, listTasks, type Task, type TaskChange } from '../services/tasks'
 
 type EditorProps = {
+  tasks: Task[]
   draft?: Task
   projects: Project[]
   initialProject: string
@@ -17,7 +18,7 @@ type EditorProps = {
   busy: boolean
 }
 
-function Editor({ draft, projects, initialProject, save, close, busy }: EditorProps) {
+function Editor({ tasks, draft, projects, initialProject, save, close, busy }: EditorProps) {
   const [projectId, choose] = useState(draft?.project_id || initialProject || projects[0]?.id)
   const [error, setError] = useState('')
   const project = projects.find(row => row.id === projectId)
@@ -33,6 +34,8 @@ function Editor({ draft, projects, initialProject, save, close, busy }: EditorPr
       return
     }
     const fields = {
+      ...(!draft && field('parent') ? {depends_on:field('parent')} : {}),
+      ...(!draft && field('source') ? {source:field('source')} : {}),
       title: field('title'), description: field('description'),
       acceptance_criteria: criteria, employee_id: field('employee'),
     }
@@ -66,6 +69,17 @@ function Editor({ draft, projects, initialProject, save, close, busy }: EditorPr
         </label>
       </div>
       {!members.length && <p>No active team members. <Link to="/projects">Update the project team →</Link></p>}
+      {!draft && <details key={projectId} className="rounded-lg border border-slate-200 p-3">
+        <summary className="cursor-pointer font-medium">Link a predecessor or import TSX (optional)</summary>
+        <label className="mt-4 block">Wait for task
+          <select name="parent"><option value="">No dependency</option>
+            {tasks.filter(t=>t.project_id===projectId && !['cancelled','cancelling','planned'].includes(t.status)).map(t=>
+              <option key={t.id} value={t.id}>{t.title} · {t.status}</option>)}
+          </select>
+        </label>
+        <p className="my-3">The local model receives the approved source from the previous task. Alternatively, paste a single file without secrets.</p>
+        <label>Starting TSX<textarea rows={4} maxLength={4000} name="source" placeholder="Up to 4,000 characters"/></label>
+      </details>}
       <label>Title<input required name="title" maxLength={160} defaultValue={draft?.title}
         placeholder="Build a workout summary" /></label>
       <label>Description<textarea required name="description" rows={3} maxLength={8000}
@@ -105,7 +119,7 @@ export default function Tasks() {
       if (change.action === 'cancel') {
         void client.invalidateQueries({ queryKey: ['executions', saved.id] })
       }
-      if (filter && saved.project_id !== filter) setParams({ project: saved.project_id })
+      if (change.action==='create' || (filter && saved.project_id !== filter)) setParams({ project: saved.project_id })
       edit(null)
       ask('')
       void client.invalidateQueries({ queryKey: ['tasks'] })
@@ -115,7 +129,8 @@ export default function Tasks() {
       void projects.refetch()
     },
   })
-  const rows = tasks.data?.tasks.filter(task => !filter || task.project_id === filter)
+  const selected = params.get('task')
+  const rows = tasks.data?.tasks.filter(task => (!filter || task.project_id === filter) && (!selected || task.id===selected))
   const options = projects.data?.projects ?? []
   const busy = save.isPending
   const failed = tasks.isError || projects.isError
@@ -129,14 +144,14 @@ export default function Tasks() {
       {!editing && <button className="primary" disabled={!tasks.data || !options.length || failed || busy}
         onClick={() => { save.reset(); ask(''); edit('new') }}><Plus size={17} />New task</button>}
     </div>
-    <p className="mb-5">The fixture and offline Codex return the same sample WorkoutSummary.tsx. All modes leave tasks pending. No live inference or charges.</p>
+    <p className="mb-5">Run local AI to build a React component or plan a sequence of tasks. Each result needs your review. Simulations and fixtures are for diagnostics.</p>
     {tasks.data && <WorkerControls state={control.data} token={tasks.data.token} />}
     {control.isError && <p role="alert">Worker status unavailable. Check the API connection.</p>}
     {failed && <div role="alert">Unable to refresh tasks or projects.{' '}
       <button onClick={() => { void tasks.refetch(); void projects.refetch() }}>Retry</button></div>}
     {(projects.isPending || tasks.isPending) && <p>Loading tasks…</p>}
     {save.error && <p role="alert" className="mb-3">{save.error.message}</p>}
-    {editing ? <Editor projects={options} initialProject={filter} busy={busy}
+    {editing ? <Editor tasks={tasks.data?.tasks ?? []} projects={options} initialProject={filter} busy={busy}
       draft={editing === 'new' ? undefined : editing} save={save.mutate}
       close={() => { save.reset(); edit(null) }} />
       : rows && projects.data && <section className="grid grid-cols-1 gap-4">
@@ -146,6 +161,7 @@ export default function Tasks() {
             {options.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
           </select>
         </label>
+        {selected && <button className="justify-self-start" onClick={()=>setParams({project:filter})}>Show project tasks</button>}
         {!rows.length && <div className="panel text-center">
           <span className="icon mx-auto"><ListChecks size={20} /></span>
           <h3>No tasks yet</h3>
@@ -159,12 +175,14 @@ export default function Tasks() {
           </div>
           <p className="text-sm mt-1">{task.project_name} · {task.employee_name}
             {!task.eligible && ' · Assignee unavailable'}</p>
+          {task.depends_on && <p className="text-sm mt-2">Predecessor · <Link to={'/tasks?project='+task.project_id+'&task='+task.depends_on}>{tasks.data?.tasks.find(t=>t.id===task.depends_on)?.title}</Link></p>}
+          {task.has_source && <p className="text-sm mt-2">Starting TSX attached</p>}
           <p className="whitespace-pre-wrap my-4">{task.description}</p>
           <strong className="criteria-label">Acceptance criteria</strong>
           <ul className="list-disc pl-5 mt-2 text-sm space-y-1">
             {task.acceptance_criteria.map((item, index) => <li key={index}>{item}</li>)}
           </ul>
-          {task.status !== 'cancelled' && task.status !== 'cancelling' && <fieldset disabled={busy} className="flex flex-wrap gap-2 mt-5">
+          {['pending','draft'].includes(task.status) && <fieldset disabled={busy} className="flex flex-wrap gap-2 mt-5">
             {confirm === task.id ? <>
               <button onClick={() => ask('')}>Keep task</button>
               <button className="danger" onClick={() => save.mutate({ action: 'cancel', task })}>Confirm cancellation</button>
@@ -177,7 +195,9 @@ export default function Tasks() {
               <button className="danger" onClick={() => ask(task.id)}>Cancel task</button>
             </>}
           </fieldset>}
-          {task.status !== 'draft' && <Simulation paused={control.isError || !control.data || control.data.paused} task={task} token={tasks.data!.token} />}
+          {task.status !== 'draft' && <Simulation project={options.find(p=>p.id===task.project_id)}
+            blocked={!!task.depends_on && !tasks.data?.tasks.some(t=>t.id===task.depends_on && ['completed','planned'].includes(t.status))}
+            paused={control.isError || !control.data || control.data.paused} task={task} token={tasks.data!.token} />}
         </article>)}
       </section>}
   </main>

@@ -8,6 +8,7 @@ import { Layers3, ArrowUpRight } from 'lucide-react'
 import Employees from './pages/Employees'
 import Projects from "./pages/Projects"
 import Tasks from "./pages/Tasks"
+import { Reviews, Settings } from './pages/Workspace'
 import Dashboard from './pages/Dashboard'
 
 const client = new QueryClient()
@@ -25,6 +26,8 @@ createRoot(document.getElementById('root')!).render(
               <NavLink to="/employees">Employees</NavLink>
               <NavLink to="/projects">Projects</NavLink>
               <NavLink to="/tasks">Tasks</NavLink>
+              <NavLink to="/reviews">Reviews</NavLink>
+              <NavLink to="/settings">Settings</NavLink>
             </nav>
           </div>
           <a href="http://127.0.0.1:8000/docs" target="_blank" rel="noreferrer">
@@ -36,6 +39,8 @@ createRoot(document.getElementById('root')!).render(
           <Route path="/employees" element={<Employees />} />
           <Route path="/projects" element={<Projects />} />
           <Route path="/tasks" element={<Tasks />} />
+          <Route path="/reviews" element={<Reviews />} />
+          <Route path="/settings" element={<Settings />} />
         </Routes>
       </BrowserRouter>
     </QueryClientProvider>

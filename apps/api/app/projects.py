@@ -3,6 +3,7 @@ from uuid import UUID, uuid4
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 from sqlalchemy import Column, DateTime, ForeignKey, String, Table, func, select
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, Session, mapped_column, relationship
 
 from app.employees import Base, Employee, Input, Status
@@ -99,3 +100,10 @@ def apply_project(db: Session, project: Project, data: ProjectInput) -> None:
     project.members = sorted(members, key=lambda member: (member.name, member.id))
     db.add(project)
     db.flush()
+
+class ProjectFiles(Base):
+    __tablename__="project_files"
+    project_id:Mapped[UUID]=mapped_column(ForeignKey("projects.id"),primary_key=True)
+    revision:Mapped[int]
+    files:Mapped[dict]=mapped_column(JSONB,deferred=True)
+    original:Mapped[dict]=mapped_column(JSONB,deferred=True)

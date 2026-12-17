@@ -1,3 +1,5 @@
+import Review from './Review'
+import type { Project } from '../services/projects'
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Box, Play } from 'lucide-react'
@@ -16,6 +18,7 @@ function SourceViewer({ file }: { file: Artifact }) {
   return <div className="mt-4 min-w-0 rounded-lg border border-slate-200 bg-white p-3">
     <div className="flex flex-wrap items-center justify-between gap-2">
       <span className="font-medium">{file.filename} · {file.size_bytes} bytes</span>
+        <a href={'/api/v1/artifacts/'+file.id+'/content'} download={file.filename}>Download</a>
       <button aria-expanded={open} onClick={() => setOpen(!open)}>
         {open ? 'Hide source' : 'View source'}
       </button>
@@ -55,14 +58,18 @@ function Timeline({ run }: { run: Execution }) {
       Deadline {new Date(run.deadline_at).toLocaleTimeString()}
       {run.heartbeat_at && ' · Heartbeat ' + new Date(run.heartbeat_at).toLocaleTimeString()}
     </p>}
+    {run.review && <p className="my-3">Review · {run.review.decision === 'accept' ? 'Accepted' : 'Changes requested'} · {new Date(run.review.at).toLocaleString()} {run.review.note}</p>}
+    {run.started_at && run.finished_at && <p className="mt-2 text-xs">Duration · {Math.max(0,(Date.parse(run.finished_at)-Date.parse(run.started_at))/1000).toFixed(1)}s</p>}
     {run.failure_code && <p className="mt-2">Reason · {run.failure_code.replaceAll('_', ' ')}</p>}
     {run.retry_count > 0 && <p>Manual retry {run.retry_count} of 2</p>}
+    {run.runtime==='local-coder' && run.artifact && <a className="mt-3" download="Component.patch"
+      href={'/api/v1/executions/'+run.id+'/patch'}>Download patch against starting source</a>}
     {run.artifact && <SourceViewer file={run.artifact} />}
     {run.status === 'queued' && <p className="mt-3">Waiting for the local worker. If this persists, check that the worker is running.</p>}
   </div>
 }
 
-export default function Simulation({ task, token, paused }: { task: Task, token: string, paused?: boolean }) {
+export default function Simulation({ task, token, paused, project, blocked }: { task: Task, token: string, paused?: boolean, project?: Project, blocked?:boolean }) {
   const client = useQueryClient()
   const queryKey = ['executions', task.id]
   const runs = useQuery({
@@ -91,6 +98,9 @@ export default function Simulation({ task, token, paused }: { task: Task, token:
     const last = runs.data?.find(run => run.runtime === runtime)
     return last && ['failed', 'timed_out', 'interrupted'].includes(last.status) ? last : undefined
   }
+  const coder = previousFailure('local-coder')
+  const planner = previousFailure('local-plan')
+  const awaiting = task.status==='pending' && latest?.status==='succeeded' && latest.runtime.startsWith('local-') && !latest.review && latest.artifact
   const fake = previousFailure('fake-v1')
   const offline = previousFailure('codex-offline-v1')
   const fixture = previousFailure('fixture-v1')
@@ -98,12 +108,20 @@ export default function Simulation({ task, token, paused }: { task: Task, token:
   return <section className="mt-5 border-t border-slate-200 pt-4">
     <div className="flex items-center flex-wrap justify-between gap-3">
       <h3 className="simulation-title">Execution history</h3>
-      {task.status === 'pending' && !active(latest) &&
+      {task.status === 'pending' && !active(latest) && !awaiting && !blocked &&
         <fieldset className="flex flex-wrap gap-2" disabled={paused || !task.eligible || !runs.data || runs.isError || start.isPending}>
+          {task.local_enabled && <>
+            <button className="primary" disabled={coder && !coder.can_retry} onClick={()=>start.mutate('local-coder')}>
+              <Play size={15}/>{coder ? 'Retry local AI' : 'Build with local AI'}
+            </button>
+            {!task.depends_on && <button disabled={planner && !planner.can_retry} onClick={()=>start.mutate('local-plan')}>
+              {planner ? 'Retry plan' : 'Plan and delegate'}
+            </button>}
+          </>}
           <button disabled={fake && !fake.can_retry} onClick={() => start.mutate('fake-v1')}>
             <Play size={15} />{fake ? 'Retry simulation' : latest?.runtime === 'fake-v1' ? 'Run again' : 'Run simulation'}
           </button>
-          <button className="primary" disabled={fixture && !fixture.can_retry} onClick={() => start.mutate('fixture-v1')}>
+          <button disabled={fixture && !fixture.can_retry} onClick={() => start.mutate('fixture-v1')}>
             <Box size={16} />{fixture ? 'Retry fixture' : 'Run isolated fixture'}
           </button>
           {!!task.offline_token_limit && <button disabled={offline && !offline.can_retry}
@@ -112,7 +130,9 @@ export default function Simulation({ task, token, paused }: { task: Task, token:
           </button>}
         </fieldset>}
     </div>
-    {[fake, fixture, offline].map(run => run && !run.can_retry && <p key={run.id} role="alert">
+    {blocked && task.status==='pending' && <p className="mt-3">Waiting for predecessor approval.</p>}
+    {task.local_enabled===false && <p>Local AI is disabled for this employee.</p>}
+    {[fake, fixture, offline, coder, planner].map(run => run && !run.can_retry && <p key={run.id} role="alert">
       {run.runtime} · {run.retry_count >= 2 ? 'Retry limit reached.' : 'Review required before retrying.'}
     </p>)}
     {latest && ['queued','running'].includes(latest.status) &&
@@ -128,6 +148,7 @@ export default function Simulation({ task, token, paused }: { task: Task, token:
         <time className="text-xs text-slate-600">{new Date(latest.created_at).toLocaleString()}</time>
       </div>
       <Timeline run={latest} />
+      {awaiting && <Review key={latest.id} task={task} project={project} token={token} run={latest}/> }
     </div>}
     {runs.data?.slice(1).map(run => <details className="mt-3 text-sm" key={run.id}>
       <summary className="cursor-pointer">Attempt {run.attempt} · {run.status} · {new Date(run.created_at).toLocaleString()}</summary>

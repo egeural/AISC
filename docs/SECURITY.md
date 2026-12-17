@@ -23,3 +23,9 @@ The worker never mounts the host home, checkout, credentials or Docker socket. T
 The CLI runs ephemeral, read-only and noninteractive with web search and shell tools disabled. The fixed mock can only emit a message. The container has no real provider credentials, fallback service or live execution mode. A synthetic host canary and live process inspection test the current boundary. The bridge shares the CLI container and cannot protect a future provider credential. Keep any such credential outside this boundary.
 
 The Linux sandbox diagnostic (`codex sandbox linux /bin/true`) failed to create a nested namespace on the tested Docker Desktop ARM64 host. No capabilities were added. This milestone verifies structured responses only. Command execution and live inference require separate design, isolation verification and founder approval.
+
+## Local AI
+
+The local path uses a pinned llama.cpp image and checksum-verified GGUF weights. Generation runs as UID 65534 with a 3 GiB memory limit, four CPUs, 32 processes, no network, a read-only root and a 1 MiB noexec temporary workspace. A fixed launcher reads stdin. The model has no shell, tools, credentials or host files. Compilation uses a separate container with one CPU and 512 MiB. Both stages use the existing ownership, cleanup and cancellation checks. Trust the local Docker administrator and rebuild the local images from reviewed inputs.
+
+All local employee permissions initially allow explicit local runs. Disable this per profile as needed. Pasted source, snapshots, reviewer feedback and generated artifacts are stored in plaintext. Never submit credentials. Model output is untrusted even after type checking and approval. Source and patches are inert downloads. Inspect them before applying or running them. The product has no user login and must remain on loopback.

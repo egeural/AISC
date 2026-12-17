@@ -63,9 +63,17 @@ def lock_task(db: DB, task_id: UUID, version: int) -> Task:
 def create(data: CreateTask, db: DB) -> TaskView:
     with db.begin():
         if data.depends_on:
-            parent=db.get(Task,data.depends_on)
-            if not parent or parent.project_id!=data.project_id or parent.status in ("cancelled","cancelling") or data.source is not None:
-                raise HTTPException(409,"Choose an available predecessor in this project or import one file.")
+            parent = db.get(Task, data.depends_on, with_for_update=True)
+            if (
+                not parent
+                or parent.project_id != data.project_id
+                or parent.status in ("cancelled", "cancelling", "planned")
+                or data.source is not None
+            ):
+                raise HTTPException(
+                    409,
+                    "Choose a project predecessor or import one file.",
+                )
         return save(db, Task(**data.model_dump()))
 
 

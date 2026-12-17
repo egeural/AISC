@@ -1,0 +1,48 @@
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { readSource, type Execution } from '../services/executions'
+import { write } from '../services/workspace'
+import type { Task } from '../services/tasks'
+import type { Project } from '../services/projects'
+
+export default function Review({run, task, token, project}: {
+  run: Execution, task: Task, token: string, project?: Project
+}) {
+  const client = useQueryClient()
+  const file = run.artifact!
+  const plan = run.runtime === 'local-plan'
+  const source = useQuery({queryKey:['source',file.id], queryFn:()=>readSource(file.id),retry:false})
+  const steps: string[] = plan && source.data ? JSON.parse(source.data) : []
+  const review = useMutation({
+    mutationFn: (body:object) => write('executions/'+run.id+'/review',token,body),
+    onSettled: () => Promise.all([['tasks'],['workspace'],['executions',task.id]].map(queryKey=>client.invalidateQueries({queryKey}))),
+  })
+  return <form className="review mt-5" onSubmit={e=>{
+    e.preventDefault()
+    const data = new FormData(e.currentTarget)
+    const decision = ((e.nativeEvent as SubmitEvent).submitter as HTMLButtonElement).value
+    review.mutate({decision,note:data.get('note'),checks:data.getAll('check').map(Number),
+      assignments:decision==='accept' ? data.getAll('assignee') : []})
+  }}>
+    <h3 className="mt-0">{plan ? 'Review and delegate' : 'Review component'}</h3>
+    <p className="my-3 text-sm">{plan ? 'Approval creates linked tasks. Review each result before starting the next step.' :
+      'Inspect the source and confirm the requirements. Static checks cannot verify behavior.'}</p>
+    {source.isError && <p role="alert">Source unavailable.</p>}
+    {source.data && !plan && <pre className="overflow-auto max-h-80 bg-slate-950 text-white p-4 rounded-lg text-xs">{source.data}</pre>}
+    <fieldset className="grid gap-3 mt-4 text-sm" disabled={!source.data || review.isPending}>
+      {steps.map((step,index)=><label key={index}>{index+1}. {step}
+        <select name="assignee" defaultValue={task.employee_id}>
+          {project?.members.filter(m=>m.status==='active').map(m=><option key={m.id} value={m.id}>{m.name} · {m.role}</option>)}
+        </select></label>)}
+      <b>{plan ? 'This plan covers' : 'I verified'}</b>
+      {task.acceptance_criteria.map((criterion,index)=><label key={index} className="team-choice">
+        <input type="checkbox" name="check" value={index}/>{criterion}
+      </label>)}
+      <label>Review notes<textarea name="note" rows={2} maxLength={600} placeholder="Required for a revision. The next local attempt receives your feedback."/></label>
+      <div className="flex flex-wrap gap-2">
+        <button value="accept" className="primary">{plan ? 'Approve and create tasks' : 'Approve and complete'}</button>
+        <button value="revise">Request changes</button>
+      </div>
+      {review.error && <p role="alert">{review.error.message}</p>}
+    </fieldset>
+  </form>
+}

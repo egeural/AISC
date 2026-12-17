@@ -7,6 +7,34 @@ import { listProjects, saveProject, type Project, type ProjectDraft } from '../s
 
 const queryKey = ['projects']
 
+type Entry = { id: string, title: string, task: string, runtime: string, status: string,
+  employee: string, at: string, file: {name: string, id: string} | null }
+
+function ProjectHistory({ id }: { id: string }) {
+  const [open, setOpen] = useState(false)
+  const history = useQuery({
+    queryKey: ['activity', id], enabled: open, refetchInterval: open ? 5000 : false, retry: false,
+    queryFn: async (): Promise<Entry[]> => {
+      const res = await fetch('/api/v1/projects/'+id+'/activity', {cache:'no-store', signal:AbortSignal.timeout(6000)})
+      if (!res.ok) throw Error('History unavailable.')
+      return res.json()
+    },
+  })
+  return <details className="mt-4 text-sm" onToggle={e=>setOpen(e.currentTarget.open)}>
+    <summary className="cursor-pointer font-medium">Activity and files</summary>
+    {history.isError && <p role="alert">History unavailable.</p>}
+    {open && history.isPending && <p>Loading…</p>}
+    {history.data?.length===0 && <p className="mt-3">No attempts yet.</p>}
+    {history.data?.map(entry=><div key={entry.id} className="mt-4 flex flex-wrap items-center justify-between gap-3">
+      <div>
+        <Link to={'/tasks?project='+id+'&task='+entry.task}>{entry.title} · {entry.status}</Link>
+        <p className="text-xs">{entry.employee} · {entry.runtime} · {new Date(entry.at).toLocaleString()}</p>
+      </div>
+      {entry.file && <a download={entry.file.name} href={'/api/v1/artifacts/'+entry.file.id+'/content'}>{entry.file.name} ↓</a>}
+    </div>)}
+  </details>
+}
+
 function ProjectEditor({ project, token, close }: {
   project?: Project, token: string, close: () => void
 }) {
@@ -121,6 +149,7 @@ export default function Projects() {
                 <span className="text-amber-800"> · Unavailable ({member.status})</span>}
             </span>)}
           </div>
+          <ProjectHistory id={project.id}/>
         </article>)}
       </div>)}
   </main>

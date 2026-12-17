@@ -3,6 +3,7 @@ export type Profile = {
   role: string
   instructions: string
   personality: string
+  local_enabled?: boolean
   offline_token_limit?: number
 }
 

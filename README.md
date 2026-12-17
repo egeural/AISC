@@ -1,6 +1,28 @@
 # AISC
 
-AI Software Company is a personal development platform in progress. Milestone 8B adds an offline Codex adapter alongside simulations and Docker fixtures.
+AISC runs a small team of local AI employees on your computer. The supported deliverable is one React TypeScript component. A local model generates source and plans, a separate compiler checks each component, and you decide whether to accept the result. No provider login, API key or cloud service is required.
+
+## Run the local product
+
+Complete [Local setup](#local-setup) on a new checkout. Start Docker Desktop with at least 4 GiB allocated. From the root, build once and start the app.
+
+```sh
+sh scripts/build-local.sh
+sh scripts/start-local.sh
+```
+
+The build downloads an approximately 1.12 GB [Qwen2.5 Coder 1.5B Instruct model](https://huggingface.co/Qwen/Qwen2.5-Coder-1.5B-Instruct-GGUF) to the ignored .tools/local-model folder, checks SHA-256, and builds the inference and compiler images. Keep several GB free. The start script runs migrations, API, UI and worker. Do not start a second copy. Ctrl+C stops the application processes and leaves PostgreSQL data intact. To run services separately see [Start or restart](#start-or-restart).
+
+1. Open [Overview](http://127.0.0.1:5173/), create an employee with local AI enabled and assign them to a project.
+2. Submit a task such as “Build a running workout summary in React”. Include separate checks for distance and duration. Optionally link a predecessor or paste an existing TSX file of up to 4,000 characters during creation. Keep secrets out of all fields.
+3. Choose **Build with local AI**. The model receives the task and employee instructions. Monitor the timeline while Docker generates and checks the component.
+4. Open **Reviews**. Inspect the source and verify each criterion yourself. **Request changes** stores feedback for your next manual attempt. **Approve and complete** closes the task. Compiler checks alone cannot prove behavior.
+5. **Projects → Activity and files** lists results. Download source or use the task timeline to download a unified patch against the starting file, previous revision or handoff. The patch targets Component.tsx. Review it and use `git apply --check Component.patch` in your own working tree before considering application.
+6. For a team workflow, use **Plan and delegate** on an independent task without successors. Review the plan and choose a member for each step. Approval creates linked tasks and marks the original as planned. Start each step after its predecessor is approved. The final step carries the original checks. Work does not auto-launch on approval.
+
+**Settings** caps new local attempts per UTC day, initially 30. A zero limit blocks new admissions. Emergency stop is available in Tasks. Models may produce incorrect or incomplete code. Generated source never runs automatically. Use compact inputs and review all exports. This local version has no access to your repositories, GitHub, paid providers or AWS.
+
+The diagnostic paths below are optional. Offline Codex always uses a synthetic response.
 
 ## Offline Codex
 
@@ -10,7 +32,7 @@ Build the dedicated image from the repository root. Initial setup downloads publ
 docker build -t aisc-codex:0.178.0 infrastructure/docker/codex
 ```
 
-1. Follow [Start or restart](#start-or-restart) below, including migration 0008.
+1. Follow [Start or restart](#start-or-restart) below, including migrations through 0010.
 2. In [Employees](http://127.0.0.1:5173/employees), set **Offline Codex token limit** to 160 for one attempt or 320 for two. Zero disables it by default. This cumulative allowance spans all projects for that employee.
 3. Assign the employee to a project and submit a pending task. Choose **Run offline Codex** in Tasks. The CLI sends one request to its private mock. There is no live model or charge.
 4. Verify **Synthetic usage** shows 120 input tokens (20 cached) and 40 output tokens. Open **View source** and reload to verify history. The only accepted output is the bundled WorkoutSummary.tsx sample. Task requirements stay pending.
@@ -26,10 +48,10 @@ On [Tasks](http://127.0.0.1:5173/tasks), check the worker heartbeat before start
 - **Cancel task** permanently cancels the assignment and requests termination of its active attempt.
 - **Emergency stop** immediately blocks new requests across every project, cancels queued attempts and requests termination of running work. The switch persists across restarts. **Resume queue** permits new requests after cleanup. Stopped attempts stay in history.
 - An isolated execution stays **stopping** until the worker confirms the container is gone. If cleanup stalls, restore the original Docker Desktop context and PostgreSQL, then restart the worker. Check the latest event before resuming. A stopped worker cannot remove containers.
-- Runs have 30 seconds from claim. A lost isolated worker heartbeat expires after 10 seconds. Once a worker is available, it reconciles the old container and records the outcome. A simulation can resume from its checkpoint within its deadline.
+- Local model runs have 180 seconds from claim. Other runs have 30 seconds. A lost isolated worker heartbeat expires after 10 seconds. Once a worker is available, it reconciles the old container and records the outcome. A simulation can resume from its checkpoint within its deadline.
 - Review the failure reason before retrying. An eligible failure allows up to two manual retries per task and runtime, each recorded separately. No automatic retry launches. An invalid artifact requires review.
 
-Before upgrading an older checkout, let active work finish and stop the old API and workers. Apply migrations through 0008 before restarting all services. Use a single trusted local Docker context throughout.
+Before upgrading an older checkout, let active work finish and stop the old API and workers. Apply migrations through 0010 before restarting all services. Use a single trusted local Docker context throughout.
 
 ## Isolated execution
 
@@ -69,7 +91,7 @@ After starting both servers, open [Employees](http://127.0.0.1:5173/employees) u
 
 **Disable** and **Enable** are reversible. Save edits before changing status. **Archive** requires confirmation and permanently locks the record. Open **Archived** to inspect it. A version conflict leaves the draft visible. Copy any changes you need before refreshing.
 
-For an existing checkout, use the restart instructions below to apply migrations through 0008 and restart both servers. Build the offline image if using Codex.
+For an existing checkout, use the restart instructions below to apply migrations through 0010 and restart both servers. Build the offline image if using Codex.
 
 ## Local setup
 
@@ -131,10 +153,10 @@ With PostgreSQL running and migrations applied, use the following commands from 
 (cd apps/web && npm test && npm run typecheck && npm run build)
 ```
 
-For live container inspection, cancellation and CLI checks, pull the fixture image and build the offline image as described above. Normal pytest runs skip the live Docker tests.
+For all live checks, run the local build script, pull the fixture image and build the offline Codex image as described above. Normal pytest runs skip the live Docker tests.
 
 ```sh
-(cd apps/api && AISC_TEST_DOCKER=1 .venv/bin/pytest -q)
+(cd apps/api && AISC_TEST_DOCKER=1 AISC_TEST_LOCAL=1 .venv/bin/pytest -q)
 ```
 
 For a manual outage check, stop only the AISC database. Refresh the dashboard. The API should stay connected and PostgreSQL should show Unavailable. Restart with `docker compose up -d --wait db` and refresh. If the API itself is down, database status should be Unknown.

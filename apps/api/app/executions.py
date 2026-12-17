@@ -18,14 +18,15 @@ from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, Session, mapped_column, relationship
 
 from app.employees import Base, Employee, EmployeeView
-from app.runtimes import LOCAL,RUNTIMES, TOKENS
 from app.projects import Project
+from app.runtimes import LOCAL, RUNTIMES, TOKENS
 from app.tasks import Task, eligible_member
 
 ACTIVE = ("queued", "running", "stopping")
 MAX_RETRIES = 2
 RETRYABLE = {
-    "local_check","local_disabled",
+    "local_check",
+    "local_disabled",
     "offline_limit",
     "ineligible",
     "worker_lost",
@@ -39,7 +40,7 @@ class Control(Base):
     __tablename__ = "execution_control"
     id: Mapped[int] = mapped_column(primary_key=True, autoincrement=False)
     paused: Mapped[bool]
-    daily_limit: Mapped[int]=mapped_column(server_default="30")
+    daily_limit: Mapped[int] = mapped_column(server_default="30")
     heartbeat_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
@@ -144,7 +145,7 @@ class Execution(Base):
     deadline_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     failure_code: Mapped[str | None] = mapped_column(String(40))
     retry_count: Mapped[int] = mapped_column(default=0, server_default="0")
-    review: Mapped[dict|None]=mapped_column(JSONB(none_as_null=True))
+    review: Mapped[dict | None] = mapped_column(JSONB(none_as_null=True))
     request_version: Mapped[int]
     attempt: Mapped[int]
     snapshot: Mapped[dict] = mapped_column(JSONB)
@@ -208,7 +209,7 @@ class ExecutionView(BaseModel):
     employee_name: str
     employee_version: int
     runtime: str
-    review: dict|None
+    review: dict | None
     usage: UsageView | None
     artifact: ArtifactView | None
 
@@ -232,7 +233,8 @@ class ExecutionView(BaseModel):
                     "failure_code",
                     "retry_count",
                     "artifact",
-                    "usage","review",
+                    "usage",
+                    "review",
                 )
             },
             can_retry=run.status not in ACTIVE
@@ -249,10 +251,15 @@ class Conflict(Exception):
 
 
 def local_count(db):
-    return db.scalar(select(func.count()).select_from(Execution).where(
-        Execution.snapshot["runtime"].astext.in_(LOCAL),
-        Execution.created_at>=func.date_trunc("day",func.now(),"UTC")
-    ))
+    return db.scalar(
+        select(func.count())
+        .select_from(Execution)
+        .where(
+            Execution.snapshot["runtime"].astext.in_(LOCAL),
+            Execution.created_at >= func.date_trunc("day", func.now(), "UTC"),
+        )
+    )
+
 
 def enqueue(
     db: Session, task: Task, version: int, runtime: str = "fake-v1"
@@ -273,13 +280,25 @@ def enqueue(
         raise Conflict("An execution is already active.")
     if not eligible_member(db, task.project_id, task.employee_id):
         raise Conflict("The assignee is no longer eligible.")
-    if last and last.snapshot["runtime"] in LOCAL and last.status=="succeeded" and not last.review:
+    if (
+        last
+        and last.snapshot["runtime"] in LOCAL
+        and last.status == "succeeded"
+        and not last.review
+    ):
         raise Conflict("Review the current result before starting again.")
-    parent=None
+    parent = None
     if task.depends_on:
-        if db.get(Task,task.depends_on).status!="completed":
+        if runtime == "local-plan":
+            raise Conflict("Only independent tasks can be split into a plan.")
+        if db.get(Task, task.depends_on).status not in ("completed", "planned"):
             raise Conflict("Complete the predecessor first.")
-        parent=db.scalar(select(Execution).where(Execution.task_id==task.depends_on,Execution.review["decision"].astext=="accept"))
+        parent = db.scalar(
+            select(Execution).where(
+                Execution.task_id == task.depends_on,
+                Execution.review["decision"].astext == "accept",
+            )
+        )
     retries = 0
     previous = db.scalar(
         attempts.where(Execution.snapshot["runtime"].astext == runtime)
@@ -311,17 +330,35 @@ def enqueue(
         },
     )
     if runtime in LOCAL:
-        if not employee.local_enabled: raise Conflict("Local AI disabled for this employee.")
-        if local_count(db)>=db.get(Control,1).daily_limit: raise Conflict("Local daily attempt limit reached.")
-        run.snapshot["project"]=db.get(Project,task.project_id).objective
+        if not employee.local_enabled:
+            raise Conflict("Local AI disabled for this employee.")
+        if local_count(db) >= db.get(Control, 1).daily_limit:
+            raise Conflict("Local daily attempt limit reached.")
+        run.snapshot["project"] = db.get(Project, task.project_id).objective
         if parent and parent.artifact:
-            run.snapshot["base"]=parent.artifact.content
-            run.snapshot["handoff"]=str(parent.artifact.id)
+            run.snapshot["base_is_plan"] = parent.snapshot["runtime"] == "local-plan"
+            run.snapshot["base"] = parent.artifact.content
+            run.snapshot["handoff"] = str(parent.artifact.id)
         elif task.source:
-            run.snapshot["base"]=task.source
-        if previous and previous.review and previous.review["decision"]=="revise":
-            run.snapshot["base"]=previous.artifact.content
-            run.snapshot["feedback"]=previous.review["note"]
+            run.snapshot["base"] = task.source
+        revision = db.scalar(
+            attempts.where(
+                Execution.snapshot["runtime"].astext == runtime,
+                Execution.review["decision"].astext == "revise",
+            )
+            .order_by(Execution.attempt.desc())
+            .limit(1)
+        )
+        if revision:
+            run.snapshot["base_is_plan"] = False
+            run.snapshot["base"] = revision.artifact.content
+            run.snapshot["feedback"] = revision.review["note"]
+        if retries and previous.failure_code == "local_check":
+            run.snapshot["retry_hint"] = (
+                "Simplify the output. Follow the required format precisely."
+                if retries == 1
+                else "Start over with the smallest possible valid solution."
+            )
     if RUNTIMES[runtime].synthetic_inference:
         if committed_tokens(db, employee.id) + TOKENS > employee.offline_token_limit:
             raise Conflict(
@@ -355,8 +392,11 @@ def stop(run: Execution, reason: str) -> None:
 
 def finish_stop(run: Execution):
     status, message = {
-        "local_check": ("failed","Local output failed validation. Review the task and retry."),
-        "local_disabled": ("failed","Local AI disabled for this employee."),
+        "local_check": (
+            "failed",
+            "Local output failed validation. Review the task and retry.",
+        ),
+        "local_disabled": ("failed", "Local AI disabled for this employee."),
         "unsupported": ("failed", "Unsupported runtime. Review required."),
         "offline_limit": ("failed", "Offline allowance revoked."),
         "deadline": ("timed_out", "Execution deadline exceeded."),

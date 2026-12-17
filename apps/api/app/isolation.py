@@ -26,10 +26,10 @@ class IsolationError(Exception):
     """Only static, safe descriptions may reach the event stream."""
 
 
-def create_args(execution_id: UUID, owner: UUID, codex=False,stage=None) -> list[str]:
+def create_args(execution_id: UUID, owner: UUID, codex=False, stage=None) -> list[str]:
     space = "32m" if codex else "1m"
-    memory="3g" if stage=="generate" else "512m" if codex or stage else "64m"
-    cpu="4" if stage=="generate" else "1" if codex or stage else "0.5"
+    memory = "3g" if stage == "generate" else "512m" if codex or stage else "64m"
+    cpu = "4" if stage == "generate" else "1" if codex or stage else "0.5"
     args = [
         "create",
         "--rm",
@@ -46,18 +46,20 @@ def create_args(execution_id: UUID, owner: UUID, codex=False,stage=None) -> list
         "--read-only",
         "--cap-drop=ALL",
         "--security-opt=no-new-privileges",
-        f"--memory={memory}",f"--memory-swap={memory}",f"--cpus={cpu}",
+        f"--memory={memory}",
+        f"--memory-swap={memory}",
+        f"--cpus={cpu}",
         "--pids-limit=96" if codex else "--pids-limit=32",
         "--log-driver=none",
         f"--tmpfs=/workspace:rw,noexec,nosuid,nodev,size={space},"
         "uid=65534,gid=65534,mode=0700",
-        "--workdir=/workspace",
+        "--workdir=/app" if stage == "generate" else "--workdir=/workspace",
     ]
     # Docker client configuration can otherwise inject authenticated proxy URLs.
     for key in ("http_proxy", "https_proxy", "ftp_proxy", "all_proxy", "no_proxy"):
         args.extend(["--env", key + "=", "--env", key.upper() + "="])
     if stage:
-        return [*args,{"generate":"aisc-local:1","check":"aisc-check:1"}[stage]]
+        return [*args, {"generate": "aisc-local:1", "check": "aisc-check:1"}[stage]]
     if codex:
         return [
             *args,
@@ -109,7 +111,15 @@ def reconcile(execution_id: UUID, owner: UUID | None) -> bool:
         return False
 
 
-def supervised(execution_id: UUID, owner: UUID, heartbeat, exchange=None, *, stage=None, payload=None) -> bytes:
+def supervised(
+    execution_id: UUID,
+    owner: UUID,
+    heartbeat,
+    exchange=None,
+    *,
+    stage=None,
+    payload=None,
+) -> bytes:
     """Create first, then fence the start by the immutable container ID."""
     template = FIXTURE.read_bytes()
     expected = template.replace(b"__COMPONENT__", b"WorkoutSummary")

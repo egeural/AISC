@@ -1,10 +1,11 @@
 import type { Task } from './tasks'
 
-export type Runtime = 'fake-v1' | 'fixture-v1' | 'codex-offline-v1'
+export type Runtime = 'fake-v1' | 'fixture-v1' | 'codex-offline-v1' | 'local-coder' | 'local-plan'
 
 export type Artifact = { id: string, filename: string, size_bytes: number, sha256: string }
 
 export type Execution = {
+  review?: { decision: string, note: string, at: string } | null
   usage?: {
     synthetic: true
     state: 'reserved' | 'authorized' | 'recorded' | 'unknown' | 'released'

@@ -1,4 +1,6 @@
 export type Assignment = {
+  source?: string
+  depends_on?: string | null
   employee_id: string
   title: string
   description: string
@@ -11,9 +13,11 @@ export type Task = Assignment & {
   project_id: string
   project_name: string
   employee_name: string
+  local_enabled?: boolean
+  has_source?: boolean
   eligible: boolean
   offline_token_limit?: number
-  status: 'draft' | 'pending' | 'cancelling' | 'cancelled'
+  status: 'draft' | 'pending' | 'cancelling' | 'cancelled' | 'completed' | 'planned'
 }
 
 export type TaskChange =

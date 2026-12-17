@@ -3,6 +3,7 @@ import {
   CircleCheck, CircleAlert, Database, Laptop,
   RefreshCw, Server, type LucideIcon,
 } from 'lucide-react'
+import { Operations } from './Workspace'
 import { checkSystem } from '../services/api'
 
 function Service({ icon: Icon, name, state, endpoint }: {
@@ -41,6 +42,7 @@ export default function Dashboard() {
           Refresh
         </button>
       </div>
+      {healthy && <Operations/>}
       <section className="banner" aria-live="polite">
         <div className="relative z-10">
           <StatusIcon size={30} color={healthy ? '#76efbf' : '#fff'} />
