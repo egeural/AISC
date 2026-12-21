@@ -91,10 +91,11 @@ export function ProjectFiles({id,token}:{id:string,token:string}) {
 }
 
 export type Selection = {targets:string[], revision:number}
-export function FileTask({task,project,start,disabled,token}:{token:string,task:Task,project?:Project,start:(s:Selection)=>void,disabled:boolean}) {
+export function FileTask({task,project,start,disabled,retryBlocked,token}:{retryBlocked:boolean,token:string,task:Task,project?:Project,start:(s:Selection)=>void,disabled:boolean}) {
   const [open,toggle]=useState(false)
   const [chosen,choose]=useState<string[]>([])
   const [added,add]=useState('')
+  const client=useQueryClient()
   const [provider,select]=useState('Codex')
   const [status,setStatus]=useState('')
   const data=useFiles(task.project_id,open)
@@ -116,6 +117,7 @@ export function FileTask({task,project,start,disabled,token}:{token:string,task:
       await write('tasks/'+task.id+'/terminal',token,{provider,targets,version:task.version,digest})
       return provider
     },
+    onSettled: () => Promise.all([['terminal',task.id],['tasks']].map(queryKey=>client.invalidateQueries({queryKey}))),
   })
   return <details onToggle={e=>toggle(e.currentTarget.open)} className="mt-4 text-sm">
     <summary className="cursor-pointer font-medium text-indigo-700">Work on project files · Open Codex or Claude Code</summary>
@@ -132,7 +134,7 @@ export function FileTask({task,project,start,disabled,token}:{token:string,task:
         </div>
         <label>New file paths (one per line)<textarea rows={2} value={added} onChange={e=>add(e.target.value)} placeholder="src/utils.ts"/></label>
         {!!targets.length && !valid && <p role="alert">Choose up to five unique paths. Use checkboxes for existing files. New paths must be supported relative source files.</p>}
-        <button className="primary justify-self-start" disabled={disabled||!valid||!task.local_enabled}
+        <button className="primary justify-self-start" disabled={disabled||retryBlocked||!valid||!task.local_enabled}
           onClick={()=>start({targets,revision:data.data!.revision})}>Run on selected files</button>
       </> : <p>Import files under Projects → Local project files to run locally.</p>}
       <div className="mt-2 border-t border-slate-200 pt-4">

@@ -16,6 +16,7 @@ from app.project_files import patch_text, validate
 from app.projects import Project, ProjectFiles
 from app.runtimes import LOCAL
 from app.tasks import Task, eligible_member
+from app.terminal import Handoff
 
 router = APIRouter(
     prefix="/api/v1", tags=["Workspace"], dependencies=[Depends(require_local_write)]
@@ -133,6 +134,38 @@ def settings(data: Limit, db: DB):
         return {"daily_limit": switch.daily_limit}
 
 
+def terminal_activity(db: DB, project_id: UUID | None = None):
+    query = (
+        select(Handoff, Task, Project.name)
+        .join(Task, Task.id == Handoff.task_id)
+        .join(Project, Project.id == Task.project_id)
+        .where(Handoff.status.in_(("approved", "completed", "revise")))
+    )
+    if project_id is not None:
+        query = query.where(Task.project_id == project_id)
+    else:
+        # List at most one actionable review per task, even across multiple CLIs.
+        query = query.ext(distinct_on(Handoff.task_id)).order_by(
+            Handoff.task_id, Handoff.updated_at.desc()
+        )
+    for row, task, name in db.execute(query):
+        current = task.status == "pending" and task.version == row.task_version
+        if row.status == "approved" and not current and project_id is None:
+            continue
+        yield {
+            "id": row.id,
+            "task": task.id,
+            "title": task.title,
+            "project": name,
+            "project_id": task.project_id,
+            "employee": row.employee,
+            "status": "review" if current and row.status == "approved" else row.status,
+            "at": row.updated_at,
+            "runtime": row.provider + " · Terminal",
+            "file": None,
+        }
+
+
 @router.get("/workspace")
 def summary(db: DB, response: Response):
     response.headers["X-AISC-CSRF"] = csrf_token
@@ -179,6 +212,14 @@ def summary(db: DB, response: Response):
                     "runtime": run.snapshot["runtime"],
                 }
             )
+    for item in terminal_activity(db):
+        if item["status"] == "review":
+            pending += 1
+        activity.append(item)
+    activity.sort(key=lambda item: item["at"], reverse=True)
+    activity = [
+        item for i, item in enumerate(activity) if i < 8 or item["status"] == "review"
+    ]
     return {
         "employees": db.scalar(
             select(func.count())
@@ -222,7 +263,7 @@ def project_activity(pid: UUID, db: DB, response: Response):
         .where(Task.project_id == pid)
         .order_by(Execution.created_at.desc())
     )
-    return [
+    entries = [
         {
             "id": run.id,
             "task": run.task_id,
@@ -237,6 +278,8 @@ def project_activity(pid: UUID, db: DB, response: Response):
         }
         for run, title in db.execute(query)
     ]
+    entries.extend(terminal_activity(db, pid))
+    return sorted(entries, key=lambda item: item["at"], reverse=True)
 
 
 @router.get("/executions/{eid}/patch")

@@ -523,6 +523,7 @@ async def test_terminal_requires_matching_task_and_confirmation(
     assert launch.call_args.args[2]["prompt"] == prompt
     rows = (await client.get(url)).json()
     assert len(rows) == 1 and rows[0]["status"] == "waiting"
+    assert (await client.get(pending)).json()["has_terminal"]
     assert "prompt" not in rows[0] and "digest" not in rows[0]
     connection.execute(
         text(
@@ -563,6 +564,12 @@ async def test_review_terminal(client, pending, connection, decision):
     }
     assert (await client.post(review, json=data)).status_code == 409
     connection.execute(text("UPDATE pg_temp.terminal_handoffs SET status='approved'"))
+    summary = (await client.get("/api/v1/workspace")).json()
+    assert summary["reviews"] == 1
+    assert any(
+        item["status"] == "review" and item["runtime"] == "Claude Code · Terminal"
+        for item in summary["activity"]
+    )
     assert (
         await client.post(review, json=data, headers={"x-aisc-csrf": ""})
     ).status_code == 403
@@ -577,6 +584,10 @@ async def test_review_terminal(client, pending, connection, decision):
     assert (await client.post(review, json=data)).status_code == 409
     result = (await client.get(url)).json()[0]
     assert result["status"] == decision and result["note"] == data["note"]
+    assert (await client.get("/api/v1/workspace")).json()["reviews"] == 0
+    project = (await client.get(pending)).json()["project_id"]
+    entries = (await client.get(f"/api/v1/projects/{project}/activity")).json()
+    assert entries[0]["status"] == decision and entries[0]["file"] is None
     task = connection.execute(
         text("SELECT status, version FROM tasks WHERE id=:id"),
         {"id": pending.split("/")[-1]},

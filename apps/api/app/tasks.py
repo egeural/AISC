@@ -65,6 +65,7 @@ class EditDraft(TaskFields, Revision):
 class TaskView(TaskFields):
     depends_on: UUID | None
     has_source: bool
+    has_terminal: bool
     local_enabled: bool
     id: UUID
     project_id: UUID
@@ -81,11 +82,17 @@ class TaskView(TaskFields):
 
 
 def task_query():
+    from app.terminal import Handoff
+
     # Keep tasks visible even when the original assignment no longer exists.
     return (
         select(
             *[c for c in Task.__table__.c if c.name != "source"],
             Task.source.is_not(None).label("has_source"),
+            select(Handoff.id)
+            .where(Handoff.task_id == Task.id)
+            .exists()
+            .label("has_terminal"),
             Employee.local_enabled,
             Project.name.label("project_name"),
             Employee.name.label("employee_name"),

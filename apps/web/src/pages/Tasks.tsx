@@ -1,3 +1,4 @@
+import TerminalHistory from './TerminalHistory'
 import { useState, type FormEvent } from 'react'
 import { Link, useSearchParams } from 'react-router'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
@@ -195,6 +196,8 @@ export default function Tasks() {
               <button className="danger" onClick={() => ask(task.id)}>Cancel task</button>
             </>}
           </fieldset>}
+          {task.has_terminal && <TerminalHistory task={task} token={tasks.data!.token}
+            paused={control.isError || !control.data || control.data.paused} />}
           {task.status !== 'draft' && <Simulation project={options.find(p=>p.id===task.project_id)}
             blocked={!!task.depends_on && !tasks.data?.tasks.some(t=>t.id===task.depends_on && ['completed','planned'].includes(t.status))}
             paused={control.isError || !control.data || control.data.paused} task={task} token={tasks.data!.token} />}
