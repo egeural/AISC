@@ -35,7 +35,7 @@ export function Operations({reviews = false}: {reviews?: boolean}) {
       {activity.map(row => <Link className="activity-row" key={row.id}
         to={'/tasks?project='+row.project_id+'&task='+row.task}>
         <span className="min-w-0 flex-1 wrap-anywhere">{row.title}
-          <small className="block mt-1 text-slate-500">{row.project} · {row.employee} · {row.runtime} · {new Date(row.at).toLocaleString()}</small>
+          <small className="block mt-1 text-slate-500">{row.project} · {row.employee} · {row.runtime==='inspect-claude'?'Claude Code':row.runtime==='inspect-codex'?'Codex':row.runtime} · {new Date(row.at).toLocaleString()}</small>
         </span>
         <span className="badge" data-state={row.status}>{row.status}</span><ArrowUpRight size={16}/>
       </Link>)}

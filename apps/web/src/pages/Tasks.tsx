@@ -165,7 +165,7 @@ export default function Tasks() {
       {!editing && <button className="primary" disabled={!tasks.data || !options.length || failed || busy}
         onClick={() => { save.reset(); ask(''); edit('new') }}><Plus size={17} />New task</button>}
     </div>
-    <p className="mb-5">Use Work on project files for multi-file edits, or build a standalone React component and plan tasks. Each result needs your review. Simulations and fixtures are for diagnostics.</p>
+    <p className="mb-5">Claude Code ve Codex yanıtlarını burada görmek için görevde “AISC’de incele” seçeneğini aç. Dosya düzenleme ve etkileşimli Terminal seçenekleri ayrı çalışır.</p>
     {tasks.data && <WorkerControls state={control.data} token={tasks.data.token} />}
     {control.isError && <p role="alert">Worker status unavailable. Check the API connection.</p>}
     {failed && <div role="alert">Unable to refresh tasks or projects.{' '}
@@ -233,11 +233,11 @@ export default function Tasks() {
               <button className="danger" onClick={() => ask(task.id)}>Cancel task</button>
             </>}
           </fieldset>}
-          {task.has_terminal && <TerminalHistory task={task} token={tasks.data!.token}
-            paused={control.isError || !control.data || control.data.paused} />}
           {task.status !== 'draft' && <Simulation project={options.find(p=>p.id===task.project_id)}
             blocked={!!task.depends_on && !tasks.data?.tasks.some(t=>t.id===task.depends_on && ['completed','planned'].includes(t.status))}
             paused={control.isError || !control.data || control.data.paused} task={task} token={tasks.data!.token} />}
+          {task.has_terminal && <TerminalHistory task={task} token={tasks.data!.token}
+            paused={control.isError || !control.data || control.data.paused} />}
         </article>)}
       </section>}
   </main>

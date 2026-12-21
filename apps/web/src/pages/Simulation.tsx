@@ -1,3 +1,4 @@
+import Inspection, { InspectionReport } from './Inspection'
 import { FileTask, type Selection } from './ProjectFiles'
 import Review from './Review'
 import type { Project } from '../services/projects'
@@ -38,6 +39,10 @@ function SourceViewer({ file }: { file: Artifact }) {
 
 function Timeline({ run }: { run: Execution }) {
   return <div className="mt-3 text-sm">
+    {run.runtime.startsWith('inspect-') && <div className="mb-3 rounded-lg bg-indigo-50 p-3 font-medium text-indigo-900" role="status">
+      {run.runtime==='inspect-claude'?'Claude Code':'Codex'} · {run.status==='running'?'İnceleme sürüyor':run.status==='succeeded'?'Yanıt hazır':run.status}
+      <p className="mt-1 text-xs">Salt okunur · Dosyalar yaklaşık 2 saniyede bir kontrol edilir.</p>
+    </div>}
     <p>{run.employee_name} · Profile v{run.employee_version} · {run.runtime}</p>
     <p className="text-xs mt-1">Execution {run.id}</p>
     {run.usage && <div className="mt-3 rounded-lg border border-slate-200 bg-white p-3">
@@ -54,7 +59,7 @@ function Timeline({ run }: { run: Execution }) {
         <span title={event.kind}>{event.message}</span>
       </li>)}
     </ol>
-    {run.status === 'stopping' && <p>Stopping · waiting for Docker confirmation</p>}
+    {run.status === 'stopping' && <p>{run.runtime.startsWith('inspect-')?'CLI durduruluyor…':'Stopping · waiting for Docker confirmation'}</p>}
     {run.status === 'running' && run.deadline_at && <p>
       Deadline {new Date(run.deadline_at).toLocaleTimeString()}
       {run.heartbeat_at && ' · Heartbeat ' + new Date(run.heartbeat_at).toLocaleTimeString()}
@@ -65,7 +70,8 @@ function Timeline({ run }: { run: Execution }) {
     {run.retry_count > 0 && <p>Manual retry {run.retry_count} of 2</p>}
     {['local-coder','local-project'].includes(run.runtime) && run.artifact && <a className="mt-3" download={run.runtime==='local-project'?'changes.patch':'Component.patch'}
       href={'/api/v1/executions/'+run.id+'/patch'}>Download patch against starting source</a>}
-    {run.artifact && <SourceViewer file={run.artifact} />}
+    {run.artifact && (run.runtime.startsWith('inspect-')
+      ? <InspectionReport file={run.artifact}/> : <SourceViewer file={run.artifact} />)}
     {run.status === 'queued' && <p className="mt-3">Waiting for the local worker. If this persists, check that the worker is running.</p>}
   </div>
 }
@@ -102,13 +108,16 @@ export default function Simulation({ task, token, paused, project, blocked }: { 
   const batch = previousFailure('local-project')
   const coder = previousFailure('local-coder')
   const planner = previousFailure('local-plan')
-  const awaiting = task.status==='pending' && latest?.status==='succeeded' && latest.runtime.startsWith('local-') && !latest.review && latest.artifact
+  const awaiting = task.status==='pending' && latest?.status==='succeeded' && (latest.runtime.startsWith('local-') || latest.runtime.startsWith('inspect-')) && !latest.review && latest.artifact
   const fake = previousFailure('fake-v1')
   const offline = previousFailure('codex-offline-v1')
   const fixture = previousFailure('fixture-v1')
   if (task.status === 'cancelled' && !latest && !runs.isError) return null
   return <section className="mt-5 border-t border-slate-200 pt-4">
-    <div className="flex items-center flex-wrap justify-between gap-3">
+    {task.status==='pending' && !active(latest) && !awaiting && !blocked &&
+      <Inspection key={task.version} task={task} token={token}
+        disabled={!!(paused || !task.eligible || !runs.data || runs.isError || start.isPending)}/>}
+    <div className="mt-4 flex items-center flex-wrap justify-between gap-3">
       <h3 className="simulation-title">Execution history</h3>
       {task.status === 'pending' && !active(latest) && !awaiting && !blocked &&
         <fieldset className="flex flex-wrap gap-2" disabled={paused || !task.eligible || !runs.data || runs.isError || start.isPending}>

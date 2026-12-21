@@ -57,7 +57,7 @@ export default function TerminalHistory({task, token, paused}: {task: Task, toke
       }})
     }}>
       <h3>Review Terminal work</h3>
-      <p className="mt-2">SEND only confirms your approval. Verify the changes and tests in the actual project. AISC cannot see CLI output or update the imported copy.</p>
+      <p className="mt-2">Bu etkileşimli Terminal oturumunun yanıtı AISC’ye kaydedilmedi. Yanıtı burada görmek için yukarıdaki “AISC’de incele” seçeneğiyle yeni bir inceleme başlat. Yeni gönderim tekrar kota kullanabilir.</p>
       <fieldset className="grid gap-3 mt-4" disabled={paused || !task.eligible || review.isPending}>
         {available.length > 1 && <label>Session to review
           <select value={current.id} onChange={event => { select(event.target.value); review.reset() }}>

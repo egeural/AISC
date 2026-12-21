@@ -9,6 +9,7 @@ export default function Review({run, task, token, project}: {
 }) {
   const client = useQueryClient()
   const file = run.artifact!
+  const inspection=run.runtime.startsWith('inspect-')
   const plan = run.runtime === 'local-plan'
   const batch=run.runtime==='local-project'
   const source = useQuery({queryKey:[batch?'patch':'source',file.id], queryFn:async()=>{
@@ -29,12 +30,12 @@ export default function Review({run, task, token, project}: {
     review.mutate({decision,note:data.get('note'),checks:data.getAll('check').map(Number),
       assignments:decision==='accept' ? data.getAll('assignee') : []})
   }}>
-    <h3 className="mt-0">{plan ? 'Review and delegate' : batch ? 'Review project patch' : 'Review component'}</h3>
-    <p className="my-3 text-sm">{plan ? 'Approval creates linked tasks. Review each result before starting the next step.' :
+    <h3 className="mt-0">{inspection ? 'İncelemeyi değerlendir' : plan ? 'Review and delegate' : batch ? 'Review project patch' : 'Review component'}</h3>
+    <p className="my-3 text-sm">{inspection ? 'Yanıtı kontrol et. Onay görevi kapatır, dosyaları değiştirmez.' : plan ? 'Approval creates linked tasks. Review each result before starting the next step.' :
       batch ? 'Approval updates the stored project copy only. Check the diff and run your own tests before confirming.' :
       'Inspect the source and confirm the requirements. Static checks cannot verify behavior.'}</p>
     {source.isError && <p role="alert">Source unavailable.</p>}
-    {source.data && !plan && <pre className="overflow-auto max-h-80 bg-slate-950 text-white p-4 rounded-lg text-xs">{source.data}</pre>}
+    {source.data && !plan && !inspection && <pre className="overflow-auto max-h-80 bg-slate-950 text-white p-4 rounded-lg text-xs">{source.data}</pre>}
     <fieldset className="grid gap-3 mt-4 text-sm" disabled={!source.data || review.isPending}>
       {steps.map((step,index)=><label key={index}>{index+1}. {step}
         <select name="assignee" defaultValue={task.employee_id}>
@@ -44,7 +45,7 @@ export default function Review({run, task, token, project}: {
       {task.acceptance_criteria.map((criterion,index)=><label key={index} className="team-choice">
         <input type="checkbox" name="check" value={index}/>{criterion}
       </label>)}
-      <label>Review notes<textarea name="note" rows={2} maxLength={600} placeholder="Required for a revision. The next local attempt receives your feedback."/></label>
+      <label>Review notes<textarea name="note" rows={2} maxLength={600} placeholder={inspection?"Değişiklik istiyorsan geri bildirim yaz. Yeni gönderim için tekrar onay gerekir.":"Required for a revision. The next local attempt receives your feedback."}/></label>
       <div className="flex flex-wrap gap-2">
         <button value="accept" className="primary">{plan ? 'Approve and create tasks' : 'Approve and complete'}</button>
         <button value="revise">Request changes</button>
