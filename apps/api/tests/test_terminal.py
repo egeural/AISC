@@ -62,6 +62,7 @@ def test_one_time_channel(monkeypatch, reason):
 
     monkeypatch.setattr(terminal, "verify", verify)
     session = Mock()
+    session.get.return_value.status = "waiting"
     session.begin.return_value = nullcontext()
     monkeypatch.setattr(terminal, "Session", lambda _: nullcontext(session))
     monkeypatch.setattr(terminal, "slot", threading.BoundedSemaphore())
@@ -76,7 +77,7 @@ def test_one_time_channel(monkeypatch, reason):
         client.connect(str(path))
         client.sendall(b"SEND\n")
         deadline = time.monotonic() + (-1 if reason == "expired" else 3)
-        terminal.serve(listener, folder, None, None, preview, deadline)
+        terminal.serve(listener, folder, None, None, preview, deadline, None)
         with client.makefile("rb") as stream:
             assert json.loads(stream.readline()) == preview
             assert stream.readline() == (b"OK\n" if reason == "approved" else b"")

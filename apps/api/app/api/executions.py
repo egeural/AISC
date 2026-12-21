@@ -157,7 +157,35 @@ def terminal_handoff(task_id: UUID, data: terminal.Request, db: DB):
     try:
         with db.begin():
             preview = terminal.verify(db, task_id, data)
-        terminal.launch(task_id, data, preview)
+            row = terminal.Handoff(
+                task_id=task_id,
+                task_version=data.version,
+                provider=data.provider,
+                employee=preview["employee"],
+            )
+            db.add(row)
+            db.flush()
+            hid = row.id
+        try:
+            terminal.launch(task_id, data, preview, hid)
+        except Conflict:
+            terminal.close_waiting(hid, "blocked")
+            raise
     except Conflict as exc:
         raise HTTPException(409, str(exc)) from exc
     return {"status": "awaiting_terminal_approval"}
+
+
+@router.get("/tasks/{task_id}/terminal")
+def terminal_history(task_id: UUID, db: DB):
+    return list(terminal.history(db, task_id))
+
+
+@router.post("/tasks/{task_id}/terminal/{handoff_id}/review")
+def terminal_review(task_id: UUID, handoff_id: UUID, data: terminal.Outcome, db: DB):
+    try:
+        with db.begin():
+            terminal.review(db, task_id, handoff_id, data)
+    except Conflict as exc:
+        raise HTTPException(409, str(exc)) from exc
+    return {"status": data.decision}

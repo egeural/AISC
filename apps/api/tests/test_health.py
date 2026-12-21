@@ -31,7 +31,7 @@ async def test_outage_does_not_break_liveness_or_leak_details(client):
 
 def test_postgres_migration_and_role():
     with engine.connect() as conn:
-        assert conn.scalar(text("SELECT version_num FROM alembic_version")) == "0011"
+        assert conn.scalar(text("SELECT version_num FROM alembic_version")) == "0012"
         assert conn.scalar(text("SHOW is_superuser")) == "off"
 
 

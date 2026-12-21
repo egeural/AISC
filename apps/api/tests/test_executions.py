@@ -18,6 +18,7 @@ async def pending(client, assignment, connection, monkeypatch):
         "artifacts",
         "offline_usage",
         "execution_control",
+        "terminal_handoffs",
     ]:
         connection.execute(
             text(
@@ -520,6 +521,65 @@ async def test_terminal_requires_matching_task_and_confirmation(
     response = await client.post(url, json=data)
     assert response.status_code == 202 and "Build UI" not in response.text
     assert launch.call_args.args[2]["prompt"] == prompt
+    rows = (await client.get(url)).json()
+    assert len(rows) == 1 and rows[0]["status"] == "waiting"
+    assert "prompt" not in rows[0] and "digest" not in rows[0]
+    connection.execute(
+        text(
+            "UPDATE pg_temp.terminal_handoffs SET created_at=now()-interval '6 minutes'"
+        )
+    )
+    assert (await client.get(url)).json()[0]["status"] == "expired"
     await client.post("/api/v1/execution-control/stop")
     assert (await client.post(url, json=data)).status_code == 409
     launch.assert_called_once()
+
+
+@pytest.mark.parametrize("decision", ["completed", "revise"])
+async def test_review_terminal(client, pending, connection, decision):
+    from uuid import UUID
+
+    from app.terminal import Handoff
+
+    with (
+        Session(connection, join_transaction_mode="create_savepoint") as db,
+        db.begin(),
+    ):
+        row = Handoff(
+            task_id=UUID(pending.split("/")[-1]),
+            task_version=1,
+            provider="Claude Code",
+            employee="Alex",
+        )
+        db.add(row)
+        db.flush()
+        url = pending + "/terminal"
+        review = f"{url}/{row.id}/review"
+
+    data = {
+        "decision": decision,
+        "checks": [0, 1],
+        "note": "Checked output in both files.",
+    }
+    assert (await client.post(review, json=data)).status_code == 409
+    connection.execute(text("UPDATE pg_temp.terminal_handoffs SET status='approved'"))
+    assert (
+        await client.post(review, json=data, headers={"x-aisc-csrf": ""})
+    ).status_code == 403
+    for note in ["   ", "sk-" + "x" * 16]:
+        assert (
+            await client.post(review, json=data | {"note": note})
+        ).status_code == 422
+    for checks in [[0], [0, 0], [1, 2]]:
+        partial = data | {"decision": "completed", "checks": checks}
+        assert (await client.post(review, json=partial)).status_code == 409
+    assert (await client.post(review, json=data)).status_code == 200
+    assert (await client.post(review, json=data)).status_code == 409
+    result = (await client.get(url)).json()[0]
+    assert result["status"] == decision and result["note"] == data["note"]
+    task = connection.execute(
+        text("SELECT status, version FROM tasks WHERE id=:id"),
+        {"id": pending.split("/")[-1]},
+    ).one()
+    assert task == ("completed" if decision == "completed" else "pending", 2)
+    assert (await client.get(pending + "/executions")).json() == []
