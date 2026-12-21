@@ -11,6 +11,8 @@ sh scripts/build-local.sh
 sh scripts/start-local.sh
 ```
 
+On a configured Mac, double-click **Start AISC.command** for daily use. It starts Docker Desktop if necessary, waits for the database, API, web app and worker, then opens the dashboard. Launching again reopens a healthy instance. Keep the first Terminal window open.
+
 The build downloads an approximately 1.12 GB [Qwen2.5 Coder 1.5B Instruct model](https://huggingface.co/Qwen/Qwen2.5-Coder-1.5B-Instruct-GGUF) to the ignored .tools/local-model folder, checks SHA-256, and builds the inference and compiler images. Keep several GB free. The start script runs migrations, API, UI and worker. Do not start a second copy. Ctrl+C stops the application processes and leaves PostgreSQL data intact. To run services separately see [Start or restart](#start-or-restart).
 
 1. Open [Overview](http://127.0.0.1:5173/), create an employee with local AI enabled and assign them to a project.
