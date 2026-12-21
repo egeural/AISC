@@ -74,6 +74,11 @@ def session(sock):
     sock.sendall(b"SEND\n")
     if stream.readline(16) != b"OK\n":
         raise ValueError
+    env = cli_environment(path)
+    os.execve(command[0], [*command, "--", prompt], env)
+
+
+def cli_environment(path):
     # Do not forward API keys, proxies, database settings or custom code loaders.
     env = {
         k: os.environ[k]
@@ -95,7 +100,7 @@ def session(sock):
         PWD=str(path),
         SHELL="/bin/zsh",
     )
-    os.execve(command[0], [*command, "--", prompt], env)
+    return env
 
 
 def main():
