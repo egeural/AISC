@@ -346,7 +346,7 @@ def enqueue(
         if local_count(db) >= db.get(Control, 1).daily_limit:
             raise Conflict("Local daily attempt limit reached.")
         run.snapshot["project"] = db.get(Project, task.project_id).objective
-        if parent and parent.artifact:
+        if parent and parent.artifact and parent.snapshot["runtime"] not in INSPECTIONS:
             run.snapshot["base_is_plan"] = parent.snapshot["runtime"] == "local-plan"
             run.snapshot["base"] = parent.artifact.content
             run.snapshot["handoff"] = str(parent.artifact.id)

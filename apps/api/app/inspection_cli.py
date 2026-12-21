@@ -67,7 +67,7 @@ class Protocol:
         kind = data["type"]
         if self.provider == "Codex":
             if kind in ("turn.failed", "error"):
-                raise ValueError
+                raise subprocess.SubprocessError
             if kind == "turn.started":
                 self.events.append(("inspection.started", "Codex started the review."))
             if kind == "item.completed" and data["item"]["type"] == "agent_message":
@@ -84,7 +84,7 @@ class Protocol:
                 )
             if kind == "result":
                 if data.get("is_error") or data.get("subtype") != "success":
-                    raise ValueError
+                    raise subprocess.SubprocessError
                 self.answer = data["result"]
                 self.finished = True
 

@@ -682,3 +682,52 @@ async def test_read_only_inspection(
     )
     assert review.status_code == 200
     assert (await client.get(pending)).json()["status"] == "completed"
+
+
+@pytest.mark.parametrize("reason", ["emergency", "lost", "failed"])
+async def test_inspection_interruption(
+    client, connection, pending, monkeypatch, tmp_path, reason
+):
+    import subprocess
+
+    from app import inspection_source, inspections
+
+    (tmp_path / "game.js").write_text("const game = 1")
+    monkeypatch.setattr(inspection_source, "choose", lambda: tmp_path)
+    monkeypatch.setattr(inspections, "engine", connection)
+    monkeypatch.setitem(inspections.BINARIES, "Codex", "/usr/bin/false")
+
+    def interrupt(provider, prompt, pulse):
+        if reason == "failed":
+            raise subprocess.SubprocessError("private diagnostic")
+        if reason == "emergency":
+            connection.execute(text("UPDATE pg_temp.execution_control SET paused=true"))
+        else:
+            connection.execute(
+                text("UPDATE pg_temp.executions SET heartbeat_at=now()-interval '30 s'")
+            )
+        step(connection)
+        assert not pulse([])
+        raise InterruptedError
+
+    monkeypatch.setattr(inspections.inspection_cli, "invoke", interrupt)
+    path = pending + "/inspection/"
+    chosen = (await client.post(path + "folder", json={"version": 1})).json()
+    data = {
+        "token": chosen["token"],
+        "paths": ["game.js"],
+        "provider": "Codex",
+        "version": 1,
+    }
+    preview = (await client.post(path + "preview", json=data)).json()
+    response = await client.post(
+        path + "send", json=data | {"digest": preview["digest"], "confirm": "SEND"}
+    )
+    assert response.status_code == 202
+    row = (await client.get(pending + "/executions")).json()[0]
+    assert (
+        row["status"]
+        == {"emergency": "cancelled", "lost": "interrupted", "failed": "failed"}[reason]
+    )
+    assert row["artifact"] is None and "private diagnostic" not in str(row)
+    assert (await client.get("/api/v1/workspace")).json()["reviews"] == 0

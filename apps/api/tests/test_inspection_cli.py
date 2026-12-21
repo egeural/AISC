@@ -1,4 +1,5 @@
 import os
+import subprocess
 import sys
 import time
 from uuid import uuid4
@@ -84,7 +85,7 @@ send(type="result",subtype="success",result="ok")
 )
 def test_reject_unsafe_and_incomplete(line):
     protocol = cli.Protocol("Claude Code")
-    with pytest.raises(ValueError):
+    with pytest.raises((ValueError, subprocess.SubprocessError)):
         protocol.feed(line)
         protocol.result()
 

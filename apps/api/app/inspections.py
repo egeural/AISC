@@ -224,6 +224,8 @@ def monitor(eid, tid, folder, before, prompt, provider, paths):
         error = "cancelled"
     except (ValueError, KeyError, TypeError, RecursionError):
         error = "cli_output"
+    except (FileNotFoundError, BrokenPipeError):
+        error = "cli_error"
     except OSError:
         error = "folder_changed"
     except Exception:
