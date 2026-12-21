@@ -20,7 +20,7 @@ from sqlalchemy.orm import Mapped, Session, mapped_column, relationship
 from app.employees import Base, Employee, EmployeeView
 from app.project_files import capture
 from app.projects import Project, ProjectFiles
-from app.runtimes import LOCAL, RUNTIMES, TOKENS
+from app.runtimes import INSPECTIONS, LOCAL, REVIEWABLE, RUNTIMES, TOKENS
 from app.tasks import Task, eligible_member
 
 ACTIVE = ("queued", "running", "stopping")
@@ -293,7 +293,7 @@ def enqueue(
         raise Conflict("The assignee is no longer eligible.")
     if (
         last
-        and last.snapshot["runtime"] in LOCAL
+        and last.snapshot["runtime"] in REVIEWABLE
         and last.status == "succeeded"
         and not last.review
     ):
@@ -406,7 +406,12 @@ def stop(run: Execution, reason: str) -> None:
     run.failure_code = reason
     if run.status == "running" and run.snapshot["runtime"] != "fake-v1":
         run.status = "stopping"
-        run.record("execution.stopping", "Waiting for Docker cleanup confirmation.")
+        run.record(
+            "execution.stopping",
+            "Stopping the read-only CLI."
+            if run.snapshot["runtime"] in INSPECTIONS
+            else "Waiting for Docker cleanup confirmation.",
+        )
         run.next_step_at = func.now()
     else:
         finish_stop(run)
@@ -430,6 +435,18 @@ def finish_stop(run: Execution):
         "docker_error": (
             "failed",
             "Docker failure. Check the daemon and pinned image.",
+        ),
+        "cli_error": (
+            "failed",
+            "CLI failed. Check installation, sign-in and account limits.",
+        ),
+        "cli_output": (
+            "failed",
+            "Reply missing, too large, invalid or sensitive. Output withheld.",
+        ),
+        "folder_changed": (
+            "failed",
+            "The selected folder became unavailable or exceeded its limits.",
         ),
         "runtime_error": ("failed", "Isolated runtime failed."),
     }[run.failure_code]

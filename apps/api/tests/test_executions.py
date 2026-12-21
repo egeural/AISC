@@ -595,3 +595,90 @@ async def test_review_terminal(client, pending, connection, decision):
     ).one()
     assert task == ("completed" if decision == "completed" else "pending", 2)
     assert (await client.get(pending + "/executions")).json() == []
+
+
+@pytest.mark.parametrize("provider", ["Claude Code", "Codex"])
+async def test_read_only_inspection(
+    client, connection, pending, monkeypatch, tmp_path, provider
+):
+    from app import inspection_source, inspections
+
+    file = tmp_path / "game.js"
+    file.write_text("const lives=3")
+    (tmp_path / "other.js").write_text("unselected")
+    monkeypatch.setattr(inspection_source, "choose", lambda: tmp_path)
+    monkeypatch.setattr(inspections, "engine", connection)
+    monkeypatch.setitem(inspections.BINARIES, provider, "/usr/bin/false")
+    sent = []
+
+    def run(name, prompt, pulse):
+        assert name == provider
+        sent.append(prompt)
+        assert "const lives=3" in prompt and "unselected" not in prompt
+        assert pulse([("inspection.started", "Starting.")])
+        file.write_text("const lives=2")
+        (tmp_path / "other.js").unlink()
+        (tmp_path / "new.md").write_text("extra")
+        return "Check the third collision."
+
+    monkeypatch.setattr(inspections.inspection_cli, "invoke", run)
+    path = pending + "/inspection/"
+    assert (
+        await client.post(
+            pending + "/executions", json={"runtime": "inspect-codex", "version": 1}
+        )
+    ).status_code == 422
+    assert (
+        await client.post(path + "folder", json={"version": 1, "path": "/"})
+    ).status_code == 422
+    chosen = (await client.post(path + "folder", json={"version": 1})).json()
+    data = {
+        "token": chosen["token"],
+        "paths": ["game.js"],
+        "provider": provider,
+        "version": 1,
+    }
+    preview = (await client.post(path + "preview", json=data)).json()
+    assert not sent
+    assert (
+        await client.post(path + "send", json=data | {"digest": preview["digest"]})
+    ).status_code == 422
+    data |= {"digest": preview["digest"], "confirm": "SEND"}
+    assert (
+        await client.post(path + "send", json=data, headers={"x-aisc-csrf": ""})
+    ).status_code == 403
+    file.write_text("changed")
+    assert (await client.post(path + "send", json=data)).status_code == 409
+    file.write_text("const lives=3")
+    assert (
+        await client.post(path + "send", json=data | {"paths": ["other.js"]})
+    ).status_code == 409
+    assert not sent
+    result = await client.post(path + "send", json=data)
+    assert result.status_code == 202, result.text
+    assert sent == [preview["prompt"]]
+    assert (await client.post(path + "send", json=data)).status_code == 409
+    row = (await client.get(pending + "/executions")).json()[0]
+    assert row["status"] == "succeeded"
+    assert row["artifact"]["filename"] == "Report.json"
+    report = (
+        await client.get("/api/v1/artifacts/" + row["artifact"]["id"] + "/content")
+    ).json()
+    assert report["answer"] == "Check the third collision."
+    assert "lives=2" in report["patch"]
+    assert [item["kind"] for item in report["changes"]] == [
+        "modified",
+        "added",
+        "removed",
+    ]
+    assert "unselected" not in str(report)
+    assert (await client.get("/api/v1/workspace")).json()["reviews"] == 1
+    assert (
+        await client.post(pending + "/executions", json={"version": 2})
+    ).status_code == 409
+    decision = {"decision": "accept", "checks": [0, 1]}
+    review = await client.post(
+        "/api/v1/executions/" + row["id"] + "/review", json=decision
+    )
+    assert review.status_code == 200
+    assert (await client.get(pending)).json()["status"] == "completed"

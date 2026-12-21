@@ -24,6 +24,7 @@ from app.employees import Base, Employee, Input
 from app.executions import ACTIVE, Conflict, Execution, control
 from app.project_files import SENSITIVE, allowed
 from app.projects import Project
+from app.runtimes import REVIEWABLE
 from app.tasks import Task, eligible_member
 
 LIFETIME = 300
@@ -149,7 +150,7 @@ def available_task(db: Session, tid: UUID, version: int):
         last.status in ACTIVE
         or (
             last.status == "succeeded"
-            and last.snapshot["runtime"].startswith("local-")
+            and last.snapshot["runtime"] in REVIEWABLE
             and not last.review
         )
     ):

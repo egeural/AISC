@@ -12,6 +12,7 @@ engine = create_engine(
         port=settings.db_port,
         database="aisc",
     ),
+    hide_parameters=True,
     pool_pre_ping=True,
     pool_timeout=3,
     connect_args={"connect_timeout": 2, "options": "-c statement_timeout=3000"},

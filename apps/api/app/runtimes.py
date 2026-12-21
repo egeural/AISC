@@ -12,6 +12,9 @@ RuntimeName = Literal[
     "local-project",
 ]
 LOCAL = ("local-coder", "local-plan", "local-project")
+# Only the native picker / preview / confirm flow may admit these runtimes.
+INSPECTIONS = ("inspect-codex", "inspect-claude")
+REVIEWABLE = LOCAL + INSPECTIONS
 CODEX = "codex-offline-v1"
 TOKENS = 160
 

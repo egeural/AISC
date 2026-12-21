@@ -31,7 +31,7 @@ from app.isolation import (
     supervised,
 )
 from app.local_runtime import generate
-from app.runtimes import CODEX, LOCAL, RUNTIMES, TOKENS
+from app.runtimes import CODEX, INSPECTIONS, LOCAL, RUNTIMES, TOKENS
 from app.tasks import Task, eligible_member
 
 SCHEDULER_LOCK = 0x41495343
@@ -104,6 +104,15 @@ def tick(db: Session):
         return None
     if switch.paused:
         stop(run, "emergency")
+    if run.snapshot["runtime"] in INSPECTIONS:
+        # The API owns the native selection in memory. Never replay a provider call.
+        if not run.heartbeat_at or now - run.heartbeat_at >= timedelta(seconds=20):
+            stop(run, "worker_lost")
+            finish_stop(run)
+            if task.status == "cancelling":
+                task.status = "cancelled"
+                task.version += 1
+        return None
     if run.status == "stopping":
         return (run.id, "cleanup") if now >= run.next_step_at else None
     if run.status not in ACTIVE or not check_run(db, task, run, now):

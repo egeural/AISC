@@ -14,7 +14,7 @@ from app.employees import Employee, Input
 from app.executions import Control, Execution, OfflineUsage, control, local_count
 from app.project_files import patch_text, validate
 from app.projects import Project, ProjectFiles
-from app.runtimes import LOCAL
+from app.runtimes import REVIEWABLE
 from app.tasks import Task, eligible_member
 from app.terminal import Handoff
 
@@ -68,7 +68,7 @@ def review(eid: UUID, data: Decision, db: DB):
         run = db.get(Execution, eid, with_for_update=True)
         if (
             task.status != "pending"
-            or run.snapshot["runtime"] not in LOCAL
+            or run.snapshot["runtime"] not in REVIEWABLE
             or run.status != "succeeded"
             or run.review
             or not run.artifact
@@ -192,7 +192,7 @@ def summary(db: DB, response: Response):
             if state in ("failed", "timed_out", "interrupted"):
                 failed += 1
             if (
-                run.snapshot["runtime"] in LOCAL
+                run.snapshot["runtime"] in REVIEWABLE
                 and state == "succeeded"
                 and not run.review
             ):
