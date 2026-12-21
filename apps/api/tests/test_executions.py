@@ -48,6 +48,7 @@ async def test_replay_history_and_progress(client, pending, assignment, connecti
     assert response.status_code == 202
     first = response.json()
     assert first["status"] == "queued"
+    assert (await client.get(pending)).json()["latest_attempt"] == "queued"
     assert (await client.post(path, json={"version": 1})).json() == first
     assert (await client.post(path, json={"version": 2})).status_code == 409
     edit = await client.patch(

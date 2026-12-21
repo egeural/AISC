@@ -70,3 +70,20 @@ it('blocks submission when a draft loses its assignee and filters by project', a
   change('Filter by project', 'q')
   screen.getByText('No tasks yet')
 })
+
+it('combines search, project and status filters and resets empty results', async () => {
+  const draft = { project_id: 'p', project_name: 'Sandbox', status: 'draft', eligible: true, acceptance_criteria: ['Distance'] }
+  mount([{ ...draft, id:'a', title:'Chart', employee_name:'Alex' },
+    { ...draft, id:'b', title:'Counter', employee_name:'Sam' }])
+  await screen.findByText('Chart')
+  change('Search tasks', 'aleX')
+  expect(screen.queryByText('Counter')).toBeNull()
+  change('Filter by project', 'p')
+  change('Filter by status', 'draft')
+  screen.getByText('Chart')
+  change('Filter by status', 'completed')
+  screen.getByText('No matching tasks')
+  fireEvent.click(screen.getByText('Show all tasks'))
+  screen.getByText('Counter')
+  screen.getByText('Chart')
+})

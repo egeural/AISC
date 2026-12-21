@@ -16,6 +16,7 @@ export type Task = Assignment & {
   local_enabled?: boolean
   has_source?: boolean
   has_terminal?: boolean
+  latest_attempt?: string | null
   eligible: boolean
   offline_token_limit?: number
   status: 'draft' | 'pending' | 'cancelling' | 'cancelled' | 'completed' | 'planned'

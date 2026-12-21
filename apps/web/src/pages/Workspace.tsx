@@ -10,9 +10,9 @@ export function Operations({reviews = false}: {reviews?: boolean}) {
   const activity = reviews ? data.activity.filter(row => row.status === 'review') : data.activity.slice(0, 8)
   const metrics = [
     ['Active employees',data.employees,'employees'], ['Projects',data.projects,'projects'],
-    ['Running',data.running,'tasks'], ['Queued',data.queued,'tasks'],
-    ['Pending tasks',data.pending,'tasks'], ['Completed',data.completed,'tasks'],
-    ['Failed attempts¹',data.failed,'tasks'], ['For review',data.reviews,'reviews'],
+    ['Running',data.running,'tasks?status=running'], ['Queued',data.queued,'tasks?status=queued'],
+    ['Pending tasks',data.pending,'tasks?status=pending'], ['Completed',data.completed,'tasks?status=completed'],
+    ['Failed attempts¹',data.failed,'tasks?status=failed'], ['For review',data.reviews,'reviews'],
   ]
   return <section className="mb-8">
     {!reviews && <>

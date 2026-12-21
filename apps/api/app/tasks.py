@@ -66,6 +66,7 @@ class TaskView(TaskFields):
     depends_on: UUID | None
     has_source: bool
     has_terminal: bool
+    latest_attempt: str | None
     local_enabled: bool
     id: UUID
     project_id: UUID
@@ -82,6 +83,7 @@ class TaskView(TaskFields):
 
 
 def task_query():
+    from app.executions import Execution
     from app.terminal import Handoff
 
     # Keep tasks visible even when the original assignment no longer exists.
@@ -93,6 +95,12 @@ def task_query():
             .where(Handoff.task_id == Task.id)
             .exists()
             .label("has_terminal"),
+            select(Execution.status)
+            .where(Execution.task_id == Task.id)
+            .order_by(Execution.attempt.desc())
+            .limit(1)
+            .scalar_subquery()
+            .label("latest_attempt"),
             Employee.local_enabled,
             Project.name.label("project_name"),
             Employee.name.label("employee_name"),

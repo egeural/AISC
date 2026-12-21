@@ -78,7 +78,7 @@ function Editor({ tasks, draft, projects, initialProject, save, close, busy }: E
               <option key={t.id} value={t.id}>{t.title} · {t.status}</option>)}
           </select>
         </label>
-        <p className="my-3">The local model receives the approved source from the previous task. Alternatively, paste a single file without secrets.</p>
+        <p className="my-3">A predecessor must be approved first. Terminal work stays in the external folder. Reimport changed files for local project tasks.</p>
         <label>Starting TSX<textarea rows={4} maxLength={4000} name="source" placeholder="Up to 4,000 characters"/></label>
       </details>}
       <label>Title<input required name="title" maxLength={160} defaultValue={draft?.title}
@@ -99,17 +99,32 @@ function Editor({ tasks, draft, projects, initialProject, save, close, busy }: E
   </form>
 }
 
+function matchesStatus(task: Task, status: string) {
+  const attempt = task.latest_attempt ?? ''
+  if (status === 'running') return ['running', 'stopping'].includes(attempt)
+  if (status === 'queued') return attempt === 'queued'
+  if (status === 'failed') return task.status === 'pending' && ['failed', 'timed_out', 'interrupted'].includes(attempt)
+  return !status || status === task.status
+}
+
 export default function Tasks() {
   const client = useQueryClient()
   const [params, setParams] = useSearchParams()
   const filter = params.get('project') ?? ''
+  const status = params.get('status') ?? ''
+  const [search, setSearch] = useState('')
+  const term = search.trim().toLowerCase()
+  function applyFilter(project: string, state: string) {
+    setParams({...(project && {project}), ...(state && {status: state})})
+  }
   const [editing, edit] = useState<Task | 'new' | null>(null)
   const [confirm, ask] = useState('')
   const projects = useQuery({ queryKey: ['projects'], queryFn: listProjects, retry: false })
   const control = useQuery({ queryKey: ['control'], queryFn: readControl, retry: false, refetchInterval: 2500 })
   const tasks = useQuery({
     queryKey: ['tasks'], queryFn: listTasks, retry: false,
-    refetchInterval: query => query.state.data?.tasks.some(t => t.status === 'cancelling') ? 1000 : false,
+    refetchInterval: query => query.state.data?.tasks.some(t => t.status === 'cancelling') ? 1000
+      : ['running','queued','failed'].includes(status) ? 2500 : false,
   })
   const save = useMutation({
     mutationFn: (change: TaskChange) => changeTask(tasks.data!.token, change),
@@ -120,6 +135,7 @@ export default function Tasks() {
       if (change.action === 'cancel') {
         void client.invalidateQueries({ queryKey: ['executions', saved.id] })
       }
+      if (change.action==='create') setSearch('')
       if (change.action==='create' || (filter && saved.project_id !== filter)) setParams({ project: saved.project_id })
       edit(null)
       ask('')
@@ -131,7 +147,11 @@ export default function Tasks() {
     },
   })
   const selected = params.get('task')
-  const rows = tasks.data?.tasks.filter(task => (!filter || task.project_id === filter) && (!selected || task.id===selected))
+  const rows = tasks.data?.tasks.filter(task => {
+    if (selected) return task.id === selected
+    return (!filter || task.project_id === filter) && matchesStatus(task, status)
+      && (!term || [task.title,task.description,task.project_name,task.employee_name].some(text => text?.toLowerCase().includes(term)))
+  })
   const options = projects.data?.projects ?? []
   const busy = save.isPending
   const failed = tasks.isError || projects.isError
@@ -156,18 +176,35 @@ export default function Tasks() {
       draft={editing === 'new' ? undefined : editing} save={save.mutate}
       close={() => { save.reset(); edit(null) }} />
       : rows && projects.data && <section className="grid grid-cols-1 gap-4">
-        <label className="max-w-sm text-sm">Filter by project
-          <select value={filter} onChange={e => setParams(e.target.value ? { project: e.target.value } : {})}>
-            <option value="">All projects</option>
-            {options.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
-          </select>
-        </label>
-        {selected && <button className="justify-self-start" onClick={()=>setParams({project:filter})}>Show project tasks</button>}
+        {selected ? <button className="justify-self-start" onClick={()=>{ setSearch(''); applyFilter(filter, '') }}>Show project tasks</button>
+          : <div className="grid gap-3 sm:grid-cols-3 text-sm">
+            <label>Search tasks
+              <input type="search" placeholder="Task, project or employee" value={search} onChange={event => setSearch(event.target.value)}/>
+            </label>
+            <label>Filter by project
+              <select value={filter} onChange={event => applyFilter(event.target.value, status)}>
+                <option value="">All projects</option>
+                {options.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
+              </select>
+            </label>
+            <label>Filter by status
+              <select value={status} onChange={event => applyFilter(filter, event.target.value)}>
+                <option value="">All statuses</option>
+                {['draft','pending','queued','running','failed','planned','completed','cancelling','cancelled'].map(state =>
+                  <option key={state} value={state}>{state === 'failed' ? 'Failed attempts' : state[0].toUpperCase()+state.slice(1)}</option>)}
+              </select>
+            </label>
+          </div>}
         {!rows.length && <div className="panel text-center">
           <span className="icon mx-auto"><ListChecks size={20} /></span>
+          {status || term || selected ? <>
+            <h3>No matching tasks</h3>
+            <button className="mt-3" onClick={() => { setSearch(''); setParams({}) }}>Show all tasks</button>
+          </> : <>
           <h3>No tasks yet</h3>
           {options.length ? <p>Create a task for an active team member.</p>
             : <Link to="/projects">Create a project first →</Link>}
+          </>}
         </div>}
         {rows.map(task => <article className="panel wrap-anywhere" key={task.id}>
           <div className="flex flex-wrap items-center justify-between gap-3">

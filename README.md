@@ -22,6 +22,8 @@ The build downloads an approximately 1.12 GB [Qwen2.5 Coder 1.5B Instruct model]
 5. **Projects → Activity and files** lists results. Download source or use the task timeline to download a unified patch against the starting file, previous revision or handoff. The patch targets Component.tsx. Review it and use `git apply --check Component.patch` in your own working tree before considering application.
 6. For a team workflow, use **Plan and delegate** on an independent task without successors. Review the plan and choose a member for each step. Approval creates linked tasks and marks the original as planned. Start each step after its predecessor is approved. The final step carries the original checks. Work does not auto-launch on approval.
 
+Click a task count on **Overview** to open the corresponding list. In **Tasks** you can search titles, descriptions, project names and employees, then narrow by project and status. Failed attempts shows pending tasks whose latest worker attempt failed, timed out or was interrupted.
+
 **Settings** caps new local attempts per UTC day, initially 30. A zero limit blocks new admissions. Emergency stop is available in Tasks. Models may produce incorrect or incomplete code. Generated source never runs automatically. Use compact inputs and review all exports. These limits apply to the local worker. External Terminal sessions use their own credentials, access and billing.
 
 The diagnostic paths below are optional. Offline Codex always uses a synthetic response.
